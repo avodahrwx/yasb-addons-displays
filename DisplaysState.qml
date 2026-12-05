@@ -18,10 +18,15 @@ QtObject {
     // The running (or last) job: its helper arguments, the popup's line if it fails, for a resolution, refresh
     // rate or rotation change the words that name it while it waits for Keep, and the arguments that put it back
     property var job: ({ args: [], fail: "", pendingLabel: "", revertArgs: [] })
-    // The job that runs once the helper is free, or null; a newer one replaces it
-    property var queued: null
+    // The jobs that run, in order, once the helper is free. Always reassigned, never changed in place, so bindings
+    // that read it re-evaluate
+    property var queue: []
     // True while the helper changes something (a layout or a setting), not while it only reads
     readonly property bool switchRunning: runner.running && job.args.length > 0 && job.args[0] !== "list"
+    // True when a new change may be requested: none is waiting for Keep, running, or queued. Keep and Revert are
+    // exempt and always queue
+    readonly property bool canChange: pending === null && !switchRunning
+        && !queue.some(queued => queued.args[0] !== "list")
     // A change waiting for Keep: { id, label, deadline, revertArgs }, or null
     property var pending: null
     // The time, kept current each second while a change is pending, for the countdown
@@ -46,27 +51,28 @@ QtObject {
         return found.length > 0 ? found[0].display : null
     }
 
-    function start(next: var) {
-        job = next
+    function start(started: var) {
+        job = started
         runner.command = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]
-            .concat(next.args)
+            .concat(started.args)
         runner.run()
     }
 
-    // Runs a job now, or once the helper is free
-    function run(next: var) {
+    // Runs a job now, or at the end of the queue once the helper is free. No job is ever dropped
+    function run(wanted: var) {
         if (runner.running) {
-            queued = next
+            queue = queue.concat([wanted])
             return
         }
-        start(next)
+        start(wanted)
     }
 
-    // Reads the state again, once the helper is free
+    // Reads the state again, once the helper is free. Every job prints the state, so a read behind another job
+    // would be redundant
     function refresh() {
         if (runner.running) {
-            if (queued === null)
-                queued = makeJob(["list"], "", "", [])
+            if (queue.length === 0)
+                queue = [makeJob(["list"], "", "", [])]
             return
         }
         start(makeJob(["list"], "", "", []))
@@ -74,7 +80,7 @@ QtObject {
 
     // Switches to a layout: extend, clone, only:ID, only:main or custom:ID,ID,...
     function apply(layout: string) {
-        if (layout === "" || pending !== null)
+        if (layout === "" || !canChange)
             return
         run(makeJob(["set", layout], Logic.switchError(state, layout), "", []))
     }
@@ -82,10 +88,10 @@ QtObject {
     // Resolution and refresh rate, until Keep; label names it, such as "2560 × 1440 at 144 Hz". Revert goes back to
     // the mode the monitor shows now
     function setMode(id: string, width: int, height: int, rate: int, label: string) {
-        if (pending !== null)
+        if (!canChange)
             return
         const display = displayOf(id)
-        if (display === null)
+        if (!display)
             return
         run(makeJob(["mode", id, width + "x" + height + "@" + rate], Logic.settingError(label), label,
             ["mode", id, display.width + "x" + display.height + "@" + display.rate]))
@@ -94,10 +100,10 @@ QtObject {
     // Orientation in degrees, until Keep; label names it, such as "Portrait". Revert goes back to the rotation the
     // monitor has now
     function setRotation(id: string, degrees: int, label: string) {
-        if (pending !== null)
+        if (!canChange)
             return
         const display = displayOf(id)
-        if (display === null)
+        if (!display)
             return
         run(makeJob(["rotate", id, String(degrees)], Logic.settingError(label), label,
             ["rotate", id, String(display.rotation)]))
@@ -105,14 +111,14 @@ QtObject {
 
     // name is the monitor's name, for the error line
     function setHdr(id: string, on: bool, name: string) {
-        if (pending === null)
+        if (canChange)
             run(makeJob(["hdr", id, on ? "on" : "off"],
                 on ? qsTr("Windows couldn't turn HDR on for %1").arg(name)
                    : qsTr("Windows couldn't turn HDR off for %1").arg(name), "", []))
     }
 
     function makeMain(id: string, name: string) {
-        if (pending === null)
+        if (canChange)
             run(makeJob(["main", id], qsTr("Windows couldn't make %1 the main display").arg(name), "", []))
     }
 
@@ -141,11 +147,24 @@ QtObject {
         openSections = sections
     }
 
+    // Starts the first queued job, if any
     function next() {
-        const waiting = queued
-        queued = null
-        if (waiting !== null)
-            start(waiting)
+        if (queue.length === 0)
+            return
+        const first = queue[0]
+        queue = queue.slice(1)
+        start(first)
+    }
+
+    // After a change failed or its output couldn't be read: a timeout doesn't prove Windows didn't apply a mode or
+    // rotation, so queue its revertArgs (the helper applies them without saving; restoring the current mode is
+    // harmless if nothing changed), then a read so the popup shows what's really on
+    function recover(failed: var) {
+        const jobs = []
+        if (failed.revertArgs.length > 0)
+            jobs.push(makeJob(failed.revertArgs, qsTr("Windows couldn't put back the display settings"), "", []))
+        jobs.push(makeJob(["list"], "", "", []))
+        queue = queue.concat(jobs)
     }
 
     property Process helper: Process {
@@ -160,12 +179,19 @@ QtObject {
             if (parsed.ok) {
                 displays.state = parsed.state
                 displays.error = ""
-                if (done.pendingLabel !== "")
+                if (done.pendingLabel !== "") {
+                    displays.now = Date.now()
                     displays.pending = { id: done.args[1], label: done.pendingLabel,
                         deadline: Date.now() + Logic.KEEP_SECONDS * 1000, revertArgs: done.revertArgs }
+                }
             } else {
-                displays.error = qsTr("Couldn't read the displays")
                 console.warn("Displays: " + parsed.error)
+                if (done.args.length > 0 && done.args[0] !== "list") {
+                    displays.error = done.fail
+                    displays.recover(done)
+                } else {
+                    displays.error = qsTr("Couldn't read the displays")
+                }
             }
             displays.next()
         }
@@ -174,9 +200,7 @@ QtObject {
             console.warn("Displays: " + Logic.errorText(runner.errorOutput, reason))
             if (done.args.length > 0 && done.args[0] !== "list") {
                 displays.error = done.fail
-                // Read again, so the popup shows what's really on
-                if (displays.queued === null)
-                    displays.queued = displays.makeJob(["list"], "", "", [])
+                displays.recover(done)
             } else {
                 displays.error = qsTr("Couldn't read the displays")
             }
