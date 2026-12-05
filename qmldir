@@ -1,0 +1,3 @@
+singleton DisplaysState 1.0 DisplaysState.qml
+Displays 1.0 Displays.qml
+DisplaysTooltip 1.0 DisplaysTooltip.qml
