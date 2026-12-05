@@ -67,6 +67,18 @@ test("check refuses a monitor that isn't connected", { skip }, () => {
     assert.equal(logic.errorText(result.stderr, ""), "No connected monitor has the id NOT-A-MONITOR")
 })
 
+test("check refuses a custom layout with no monitor", { skip }, () => {
+    const result = run("check", "custom:,")
+    assert.equal(result.status, 1)
+    assert.equal(logic.errorText(result.stderr, ""), "custom:, names no monitor")
+})
+
+test("check accepts a custom layout that names a monitor twice", { skip }, () => {
+    const id = list().monitors[0].id
+    const result = run("check", `custom:${id},${id}`)
+    assert.equal(result.status, 0, result.stderr)
+})
+
 test("set and check need a layout", { skip }, () => {
     const result = run("set")
     assert.equal(result.status, 1)

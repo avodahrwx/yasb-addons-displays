@@ -145,6 +145,12 @@ test("iconFor picks the glyph for the layout", () => {
     assert.equal(logic.iconFor(null, icons), "U")
 })
 
+test("iconFor shows the plain icon while an error shows", () => {
+    assert.equal(logic.iconFor(extended, icons, "Windows couldn't switch to Mirrored"), "U")
+    assert.equal(logic.iconFor(extended, icons, ""), "E")
+    assert.equal(logic.iconFor(extended, icons, undefined), "E")
+})
+
 test("tooltip names the layout and the right click", () => {
     assert.equal(logic.tooltip(extended, logic.swapTarget(extended)), "Extended. Right click: DELL S2725QS only")
     assert.equal(logic.tooltip(one, logic.swapTarget(one)), "DELL S2725QS only")

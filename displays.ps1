@@ -31,11 +31,13 @@ public static class DisplayConfig
     public const uint QDC_ONLY_ACTIVE_PATHS = 0x2;
     public const uint SDC_TOPOLOGY_CLONE = 0x2;
     public const uint SDC_TOPOLOGY_EXTEND = 0x4;
+    public const uint SDC_TOPOLOGY_SUPPLIED = 0x10;
     public const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x20;
     public const uint SDC_VALIDATE = 0x40;
     public const uint SDC_APPLY = 0x80;
     public const uint SDC_SAVE_TO_DATABASE = 0x200;
     public const uint SDC_ALLOW_CHANGES = 0x400;
+    public const uint SDC_ALLOW_PATH_ORDER_CHANGES = 0x2000;
     public const uint PATH_ACTIVE = 0x1;
     public const uint MODE_SOURCE = 1;
     const uint MODE_IDX_INVALID = 0xFFFFFFFF;
@@ -285,9 +287,20 @@ function Read-Monitors {
             Main       = $isMain
             Handle     = $handle
             TargetKey = $key
+            AdapterHigh = $target.adapterId.High
+            AdapterLow = $target.adapterId.Low
+            TargetId   = $target.id
         }
     }
-    @($monitors)
+    # A fixed order, whatever the paths' order says, so the tiles and cards don't move after a switch
+    $sorted = @($monitors | Sort-Object -Property AdapterHigh, AdapterLow, TargetId)
+    # Two monitors with the same EDID serial get the same id; every one after the first adds its target id
+    $usedIds = @{}
+    foreach ($monitor in $sorted) {
+        if ($usedIds.ContainsKey($monitor.Id)) { $monitor.Id = "$($monitor.Id)-$($monitor.TargetId)" }
+        $usedIds[$monitor.Id] = $true
+    }
+    $sorted
 }
 
 # extend: every active path has its own source; clone: they share one; single: one path is active
@@ -336,6 +349,15 @@ function Invoke-Layout([string] $Value, [bool] $Validate) {
     }
     $monitors = Read-Monitors
     $ids = Resolve-Layout $Value $monitors
+    $ids = @($ids | Select-Object -Unique)
+    if ($ids.Count -eq 0) { throw "$Value names no monitor" }
+    if ($Value -like 'custom:*') {
+        # The main display first, then the monitors on now, then the rest, so they keep their sources where possible
+        $ids = @(
+            @($ids | Where-Object { $id = $_; @($monitors | Where-Object { $_.Id -eq $id -and $_.Main }).Count -gt 0 }) +
+            @($ids | Where-Object { $id = $_; @($monitors | Where-Object { $_.Id -eq $id -and $_.Active -and -not $_.Main }).Count -gt 0 }) +
+            @($ids | Where-Object { $id = $_; @($monitors | Where-Object { $_.Id -eq $id -and $_.Active }).Count -eq 0 }))
+    }
     $all = [DisplayConfig]::Query([DisplayConfig]::QDC_ALL_PATHS)
     $usedSources = @{}
     $chosen = foreach ($id in $ids) {
@@ -358,10 +380,15 @@ function Invoke-Layout([string] $Value, [bool] $Validate) {
         if ($null -eq $pick) { throw "No free display source for $($monitor.Name)" }
         [DisplayConfig]::Activated($pick)
     }
-    $flags = $action -bor [DisplayConfig]::SDC_USE_SUPPLIED_DISPLAY_CONFIG -bor [DisplayConfig]::SDC_ALLOW_CHANGES
-    if (-not $Validate) { $flags = $flags -bor [DisplayConfig]::SDC_SAVE_TO_DATABASE }
-    $result = [DisplayConfig]::Set([DisplayConfig+PathInfo[]]@($chosen), $flags)
-    if ($result -ne 0) { throw "Windows refused $Value (code $result)" }
+    $paths = [DisplayConfig+PathInfo[]]@($chosen)
+    # First Windows' saved modes for these paths (it fails when it has none); then modes it picks, which it saves
+    $saved = $action -bor [DisplayConfig]::SDC_TOPOLOGY_SUPPLIED -bor [DisplayConfig]::SDC_ALLOW_PATH_ORDER_CHANGES
+    $first = [DisplayConfig]::Set($paths, $saved)
+    if ($first -eq 0) { return }
+    $picked = $action -bor [DisplayConfig]::SDC_USE_SUPPLIED_DISPLAY_CONFIG -bor [DisplayConfig]::SDC_ALLOW_CHANGES
+    if (-not $Validate) { $picked = $picked -bor [DisplayConfig]::SDC_SAVE_TO_DATABASE }
+    $second = [DisplayConfig]::Set($paths, $picked)
+    if ($second -ne 0) { throw "Windows refused $Value (codes $first, $second)" }
 }
 
 try {

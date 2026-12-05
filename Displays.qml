@@ -137,12 +137,12 @@ Item {
     }
 
     function choose(layout: string) {
-        if (!DisplaysState.busy && layout !== currentLayout)
+        if (!DisplaysState.switchRunning && layout !== currentLayout)
             DisplaysState.apply(layout)
     }
 
     function swapLayouts() {
-        if (!DisplaysState.busy)
+        if (!DisplaysState.switchRunning)
             DisplaysState.apply(swap.layout)
     }
 
@@ -189,7 +189,7 @@ Item {
         id: icon
 
         anchors.centerIn: parent
-        text: Logic.iconFor(root.displayState, root.settings.icons)
+        text: Logic.iconFor(root.displayState, root.settings.icons, DisplaysState.error)
         textFormat: Text.PlainText
         color: root.settings.textColor
         font.family: root.settings.iconFont.family
@@ -385,7 +385,7 @@ Item {
                             color: current ? root.settings.tileCurrentColor
                                 : tileArea.containsMouse ? Qt.tint(root.settings.tileColor, root.settings.popupHoverColor)
                                 : root.settings.tileColor
-                            opacity: DisplaysState.busy && !current ? 0.6 : 1
+                            opacity: DisplaysState.switchRunning && !current ? 0.6 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label
                             Accessible.onPressAction: root.choose(modelData.value)
@@ -449,7 +449,7 @@ Item {
 
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                enabled: !DisplaysState.busy
+                                enabled: !DisplaysState.switchRunning
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.choose(tile.modelData.value)
                             }
@@ -522,7 +522,7 @@ Item {
 
                                     visible: root.monitors.length >= 3
                                     checked: card.modelData.active
-                                    enabled: !DisplaysState.busy && !(card.modelData.active && root.activeCount <= 1)
+                                    enabled: !DisplaysState.switchRunning && !(card.modelData.active && root.activeCount <= 1)
                                     Accessible.name: qsTr("Use %1").arg(card.modelData.name)
                                     onToggled: {
                                         DisplaysState.apply(Logic.customLayout(root.displayState, card.modelData.id,

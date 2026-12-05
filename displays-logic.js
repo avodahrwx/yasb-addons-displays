@@ -236,8 +236,10 @@ function customLayout(state, id, on) {
     return ids.length === 0 ? "" : "custom:" + ids.join(",")
 }
 
-// The bar's glyph for the state, from icons { extend, clone, single, unknown }
-function iconFor(state, icons) {
+// The bar's glyph for the state, from icons { extend, clone, single, unknown }; the plain one while an error shows
+function iconFor(state, icons, error) {
+    if (typeof error === "string" && error !== "")
+        return icons.unknown
     if (!isObject(state))
         return icons.unknown
     if (state.layout === "extend")

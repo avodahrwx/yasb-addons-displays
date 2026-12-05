@@ -18,6 +18,8 @@ QtObject {
     property string queued: ""
     // The layout the running switch goes to, or "" while the helper only reads
     property string switching: ""
+    // True while a switch (not a read) is running
+    readonly property bool switchRunning: runner.running && switching !== ""
 
     // Windows PowerShell by its full path, so a program named powershell.exe elsewhere on PATH is never run
     readonly property string powershell: (Environment.value("SystemRoot") || "C:\\Windows")
