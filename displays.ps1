@@ -11,8 +11,9 @@
     keep ID                Saves the monitor's current resolution, refresh rate and orientation.
     revert ID              Puts back the monitor's saved resolution, refresh rate and orientation.
     hdr ID on|off          Turns HDR on or off on a monitor that supports it.
-    main ID                Makes the monitor the main display.
-    check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything.
+    main ID                Makes the monitor the main display. If a step fails, every display's position is put back.
+    check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything;
+                           check main asks SetDisplayConfig whether the whole moved layout would work.
 
     LAYOUT is extend, clone, only:ID, only:main or custom:ID,ID,... (those monitors, extended). On failure the
     script writes {"error": "..."} to the error output and exits with 1. Needs no admin rights. Runs in Windows
@@ -454,6 +455,22 @@ public static class DisplayConfig
         uint count = paths == null ? 0u : (uint)paths.Length;
         return SetDisplayConfig(count, paths, 0, null, flags);
     }
+
+    // Asks Windows whether the configuration would work with every source mode moved by (-dx, -dy), the way the
+    // main display moves everything; nothing is applied. 0 means it would; otherwise an ERROR_ code
+    public static int ValidateMoved(Config config, int dx, int dy)
+    {
+        ModeInfo[] modes = (ModeInfo[])config.Modes.Clone();
+        for (int i = 0; i < modes.Length; i++)
+        {
+            if (modes[i].infoType != MODE_SOURCE)
+                continue;
+            modes[i].positionX -= dx;
+            modes[i].positionY -= dy;
+        }
+        uint flags = SDC_VALIDATE | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+        return SetDisplayConfig((uint)config.Paths.Length, config.Paths, (uint)modes.Length, modes, flags);
+    }
 }
 '@
 
@@ -756,25 +773,55 @@ function Set-Hdr($Monitor, [string] $Value, [bool] $Validate) {
 }
 
 # Makes the monitor the main display: it moves to 0,0 and every other display moves by the same amount, all saved and
-# applied together
+# applied together. A check asks SetDisplayConfig whether the whole moved layout would work and changes nothing. If a
+# real change fails part-way, every display's position is written back before the error is thrown
 function Set-Main($Monitor, [bool] $Validate) {
     $mainMode = [DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS)
-    # Windows can only test one display at a time, and a half-moved layout (one display shifted while the others
-    # wait) is refused, so a check tests each display where it stands now and moves nothing
-    $moveX = if ($Validate) { 0 } else { $mainMode.positionX }
-    $moveY = if ($Validate) { 0 } else { $mainMode.positionY }
+    if ($Validate) {
+        $config = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
+        $path = @($config.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $Monitor.TargetKey }) | Select-Object -First 1
+        if ($null -eq $path) { throw "$($Monitor.Name) is off" }
+        $index = $path.sourceInfo.modeInfoIdx
+        if ($index -ge $config.Modes.Count -or $config.Modes[$index].infoType -ne [DisplayConfig]::MODE_SOURCE) {
+            throw "Windows has no position for $($Monitor.Name)"
+        }
+        $source = $config.Modes[$index]
+        $result = [DisplayConfig]::ValidateMoved($config, $source.positionX, $source.positionY)
+        if ($result -ne 0) { throw "Windows wouldn't make $($Monitor.Name) the main display (code $result)" }
+        return
+    }
     $sources = @(Read-Monitors | Where-Object { $_.Active -and $_.Gdi -ne '' } | ForEach-Object { $_.Gdi } |
         Sort-Object -Unique)
-    foreach ($gdi in $sources) {
-        $current = [DisplayConfig]::GetSettings($gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS)
-        $mode = [DisplayConfig]::Moved($current, $current.positionX - $moveX, $current.positionY - $moveY)
-        $flags = Get-ChangeFlags $Validate ([DisplayConfig]::CDS_UPDATEREGISTRY -bor [DisplayConfig]::CDS_NORESET)
-        if ($gdi -eq $Monitor.Gdi -and -not $Validate) { $flags = $flags -bor [DisplayConfig]::CDS_SET_PRIMARY }
-        Send-Mode $gdi $mode $flags "$($Monitor.Name) as the main display"
+    # Every display's position now, so a failure can put them back
+    $originals = @{}
+    foreach ($gdi in $sources) { $originals[$gdi] = [DisplayConfig]::GetSettings($gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS) }
+    $pending = [DisplayConfig]::CDS_UPDATEREGISTRY -bor [DisplayConfig]::CDS_NORESET
+    try {
+        foreach ($gdi in $sources) {
+            $current = $originals[$gdi]
+            $mode = [DisplayConfig]::Moved($current, $current.positionX - $mainMode.positionX, $current.positionY - $mainMode.positionY)
+            $flags = $pending
+            if ($gdi -eq $Monitor.Gdi) { $flags = $flags -bor [DisplayConfig]::CDS_SET_PRIMARY }
+            $what = if ($gdi -eq $Monitor.Gdi) { "$($Monitor.Name) as the main display" } else { "the position of $gdi for $($Monitor.Name) as the main display" }
+            Send-Mode $gdi $mode $flags $what
+        }
+        $result = [DisplayConfig]::ApplyPending()
+        if ($result -ne 0) { throw "Windows couldn't make $($Monitor.Name) the main display (code $result)" }
     }
-    if ($Validate) { return }
-    $result = [DisplayConfig]::ApplyPending()
-    if ($result -ne 0) { throw "Windows couldn't make $($Monitor.Name) the main display (code $result)" }
+    catch {
+        $failure = $_
+        # Best effort: write each original position back, then apply once; errors here are ignored
+        foreach ($gdi in $sources) {
+            try {
+                $original = $originals[$gdi]
+                $back = [DisplayConfig]::Moved($original, $original.positionX, $original.positionY)
+                [void][DisplayConfig]::ChangeSettings($gdi, $back, $pending)
+            }
+            catch { }
+        }
+        try { [void][DisplayConfig]::ApplyPending() } catch { }
+        throw $failure
+    }
 }
 
 # One of the commands in $changes, on the monitor its first argument names
