@@ -1,0 +1,320 @@
+<#
+.SYNOPSIS
+    Reads and switches the display layout for the Displays widget.
+
+.DESCRIPTION
+    list           Prints the layout and every connected monitor as one line of JSON.
+    check LAYOUT   Asks Windows whether LAYOUT would work, without switching, then prints the state as list does.
+    set LAYOUT     Switches to LAYOUT, then prints the new state as list does.
+
+    LAYOUT is extend, clone, only:ID, only:main or custom:ID,ID,... (those monitors, extended). On failure the
+    script writes {"error": "..."} to the error output and exits with 1. Needs no admin rights. Runs in Windows
+    PowerShell 5.1 and PowerShell 7.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory, Position = 0)][ValidateSet('list', 'check', 'set')][string] $Command,
+    [Parameter(Position = 1)][string] $Layout = ''
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$displayConfig = @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class DisplayConfig
+{
+    public const uint QDC_ALL_PATHS = 0x1;
+    public const uint QDC_ONLY_ACTIVE_PATHS = 0x2;
+    public const uint SDC_TOPOLOGY_CLONE = 0x2;
+    public const uint SDC_TOPOLOGY_EXTEND = 0x4;
+    public const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x20;
+    public const uint SDC_VALIDATE = 0x40;
+    public const uint SDC_APPLY = 0x80;
+    public const uint SDC_SAVE_TO_DATABASE = 0x200;
+    public const uint SDC_ALLOW_CHANGES = 0x400;
+    public const uint PATH_ACTIVE = 0x1;
+    public const uint MODE_SOURCE = 1;
+    const uint MODE_IDX_INVALID = 0xFFFFFFFF;
+    const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LUID { public uint Low; public int High; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SourceInfo { public LUID adapterId; public uint id; public uint modeInfoIdx; public uint statusFlags; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rational { public uint numerator; public uint denominator; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TargetInfo
+    {
+        public LUID adapterId; public uint id; public uint modeInfoIdx; public uint outputTechnology;
+        public uint rotation; public uint scaling; public Rational refreshRate; public uint scanLineOrdering;
+        public int targetAvailable; public uint statusFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PathInfo { public SourceInfo sourceInfo; public TargetInfo targetInfo; public uint flags; }
+
+    // Only the fields this script reads; a source mode keeps its desktop position at offsets 28 and 32
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    public struct ModeInfo
+    {
+        [FieldOffset(0)] public uint infoType;
+        [FieldOffset(4)] public uint id;
+        [FieldOffset(8)] public LUID adapterId;
+        [FieldOffset(28)] public int positionX;
+        [FieldOffset(32)] public int positionY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DeviceInfoHeader { public uint type; public uint size; public LUID adapterId; public uint id; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct TargetName
+    {
+        public DeviceInfoHeader header; public uint flags; public uint outputTechnology;
+        public ushort edidManufactureId; public ushort edidProductCodeId; public uint connectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string monitorFriendlyDeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string monitorDevicePath;
+    }
+
+    public class Config { public PathInfo[] Paths; public ModeInfo[] Modes; }
+
+    [DllImport("user32.dll")]
+    static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPaths, out uint numModes);
+
+    [DllImport("user32.dll")]
+    static extern int QueryDisplayConfig(uint flags, ref uint numPaths, [Out] PathInfo[] paths, ref uint numModes,
+        [Out] ModeInfo[] modes, IntPtr topology);
+
+    [DllImport("user32.dll")]
+    static extern int DisplayConfigGetDeviceInfo(ref TargetName request);
+
+    [DllImport("user32.dll")]
+    static extern int SetDisplayConfig(uint numPaths, [In] PathInfo[] paths, uint numModes, [In] ModeInfo[] modes,
+        uint flags);
+
+    public static Config Query(uint flags)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            uint numPaths, numModes;
+            int result = GetDisplayConfigBufferSizes(flags, out numPaths, out numModes);
+            if (result != 0)
+                throw new InvalidOperationException("GetDisplayConfigBufferSizes failed with code " + result);
+            PathInfo[] paths = new PathInfo[numPaths];
+            ModeInfo[] modes = new ModeInfo[numModes];
+            result = QueryDisplayConfig(flags, ref numPaths, paths, ref numModes, modes, IntPtr.Zero);
+            if (result == ERROR_INSUFFICIENT_BUFFER)
+                continue;
+            if (result != 0)
+                throw new InvalidOperationException("QueryDisplayConfig failed with code " + result);
+            Array.Resize(ref paths, (int)numPaths);
+            Array.Resize(ref modes, (int)numModes);
+            Config config = new Config();
+            config.Paths = paths;
+            config.Modes = modes;
+            return config;
+        }
+        throw new InvalidOperationException("The display configuration kept changing while it was read");
+    }
+
+    public static TargetName GetTargetName(LUID adapterId, uint targetId)
+    {
+        TargetName request = new TargetName();
+        request.header.type = 2; // DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME
+        request.header.size = (uint)Marshal.SizeOf(typeof(TargetName));
+        request.header.adapterId = adapterId;
+        request.header.id = targetId;
+        int result = DisplayConfigGetDeviceInfo(ref request);
+        if (result != 0)
+            throw new InvalidOperationException("DisplayConfigGetDeviceInfo failed with code " + result);
+        return request;
+    }
+
+    // The path turned on, with no modes, so Windows picks each monitor's mode and position
+    public static PathInfo Activated(PathInfo path)
+    {
+        path.flags = PATH_ACTIVE;
+        path.sourceInfo.modeInfoIdx = MODE_IDX_INVALID;
+        path.targetInfo.modeInfoIdx = MODE_IDX_INVALID;
+        return path;
+    }
+
+    public static int Set(PathInfo[] paths, uint flags)
+    {
+        uint count = paths == null ? 0u : (uint)paths.Length;
+        return SetDisplayConfig(count, paths, 0, null, flags);
+    }
+}
+'@
+
+# DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY values, as the names the popup shows
+$connections = @{ 0 = 'VGA'; 4 = 'DVI'; 5 = 'HDMI'; 6 = 'Internal'; 10 = 'DisplayPort'; 11 = 'Internal'; 13 = 'Internal'
+    15 = 'Wireless'; 18 = 'USB-C' }
+
+function Get-Connection([uint32] $Technology) {
+    if ($Technology -eq [uint32]2147483648) { return 'Internal' }
+    if ($Technology -le 100 -and $connections.ContainsKey([int]$Technology)) { return $connections[[int]$Technology] }
+    ''
+}
+
+# An adapter and an id, from a path's sourceInfo or targetInfo
+function Get-Key($Info) {
+    '{0}:{1}:{2}' -f $Info.adapterId.Low, $Info.adapterId.High, $Info.id
+}
+
+# \\?\DISPLAY#DEL4321#5&2a1b3c&0&UID4354#{guid} as DISPLAY\DEL4321\5&2A1B3C&0&UID4354, the form WMI names it by
+function Get-DeviceKey([string] $DevicePath) {
+    $parts = @(($DevicePath -replace '^\\\\\?\\', '') -split '#')
+    if ($parts.Count -lt 3) { return '' }
+    ($parts[0..2] -join '\').ToUpperInvariant()
+}
+
+# Each monitor's EDID serial number, by its device key
+function Read-Serials {
+    $serials = @{}
+    foreach ($monitor in @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue)) {
+        $serial = -join @($monitor.SerialNumberID | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ })
+        $serials[($monitor.InstanceName -replace '_\d+$', '').ToUpperInvariant()] = $serial.Trim()
+    }
+    $serials
+}
+
+# The EDID's maker and product code with its serial, which stays the same on any port; the device path without a
+# serial, which changes with the port
+function Get-MonitorId([string] $DeviceKey, [hashtable] $Serials, [string] $TargetKey) {
+    if ($DeviceKey -eq '') { return 'target-' + ($TargetKey -replace ':', '-') }
+    $parts = $DeviceKey -split '\\'
+    $serial = if ($Serials.ContainsKey($DeviceKey)) { $Serials[$DeviceKey] } else { '' }
+    $id = if ($serial -ne '' -and $serial -ne '0') { "$($parts[1])-$serial" } else { $parts[1..2] -join '-' }
+    $id -replace '[^A-Za-z0-9._&-]', '_'
+}
+
+# Every connected monitor, in Windows' order, with whether it's on and whether it's the main display
+function Read-Monitors {
+    $all = [DisplayConfig]::Query([DisplayConfig]::QDC_ALL_PATHS)
+    $active = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
+    $serials = Read-Serials
+    $seen = @{}
+    $monitors = foreach ($path in $all.Paths) {
+        $target = $path.targetInfo
+        if ($target.targetAvailable -eq 0) { continue }
+        $key = Get-Key $target
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $name = [DisplayConfig]::GetTargetName($target.adapterId, $target.id)
+        $activePath = @($active.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $key }) | Select-Object -First 1
+        $isMain = $false
+        if ($null -ne $activePath) {
+            $index = $activePath.sourceInfo.modeInfoIdx
+            if ($index -lt $active.Modes.Count) {
+                $mode = $active.Modes[$index]
+                $isMain = $mode.infoType -eq [DisplayConfig]::MODE_SOURCE -and $mode.positionX -eq 0 -and $mode.positionY -eq 0
+            }
+        }
+        [pscustomobject]@{
+            Id         = Get-MonitorId (Get-DeviceKey $name.monitorDevicePath) $serials $key
+            Name       = "$($name.monitorFriendlyDeviceName)".Trim()
+            Connection = Get-Connection $target.outputTechnology
+            Active     = $null -ne $activePath
+            Main       = $isMain
+            TargetKey  = $key
+        }
+    }
+    @($monitors)
+}
+
+# extend: every active path has its own source; clone: they share one; single: one path is active
+function Read-Layout {
+    $paths = @([DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS).Paths)
+    if ($paths.Count -eq 0) { return 'other' }
+    if ($paths.Count -eq 1) { return 'single' }
+    $sources = @($paths | ForEach-Object { Get-Key $_.sourceInfo } | Sort-Object -Unique)
+    if ($sources.Count -eq $paths.Count) { return 'extend' }
+    if ($sources.Count -eq 1) { return 'clone' }
+    'other'
+}
+
+function Get-State {
+    $monitors = Read-Monitors
+    [ordered]@{
+        layout   = Read-Layout
+        monitors = @($monitors | ForEach-Object {
+                [ordered]@{ id = $_.Id; name = $_.Name; connection = $_.Connection; active = $_.Active; main = $_.Main }
+            })
+    }
+}
+
+# The ids of the monitors a layout turns on
+function Resolve-Layout([string] $Value, $Monitors) {
+    if ($Value -eq 'only:main') {
+        $main = @(@($Monitors | Where-Object { $_.Main }) + @($Monitors | Where-Object { $_.Active })) | Select-Object -First 1
+        if ($null -eq $main) { throw 'No monitor is on' }
+        return , @($main.Id)
+    }
+    if ($Value -match '^only:(.+)$') { return , @($Matches[1]) }
+    if ($Value -match '^custom:(.+)$') { return , @($Matches[1] -split ',' | Where-Object { $_ -ne '' }) }
+    throw "Unknown layout: $Value"
+}
+
+# Switches to the layout, or with Validate asks Windows whether it would work
+function Invoke-Layout([string] $Value, [bool] $Validate) {
+    $action = if ($Validate) { [DisplayConfig]::SDC_VALIDATE } else { [DisplayConfig]::SDC_APPLY }
+    if ($Value -eq 'extend' -or $Value -eq 'clone') {
+        # Windows' stored layout for these monitors, as Win+P uses
+        $topology = if ($Value -eq 'extend') { [DisplayConfig]::SDC_TOPOLOGY_EXTEND } else { [DisplayConfig]::SDC_TOPOLOGY_CLONE }
+        $result = [DisplayConfig]::Set($null, $action -bor $topology)
+        if ($result -ne 0) { throw "Windows refused $Value (code $result)" }
+        return
+    }
+    $monitors = Read-Monitors
+    $ids = Resolve-Layout $Value $monitors
+    $all = [DisplayConfig]::Query([DisplayConfig]::QDC_ALL_PATHS)
+    $usedSources = @{}
+    $chosen = foreach ($id in $ids) {
+        $monitor = @($monitors | Where-Object { $_.Id -eq $id }) | Select-Object -First 1
+        if ($null -eq $monitor) { throw "No connected monitor has the id $id" }
+        $candidates = @($all.Paths | Where-Object {
+                $_.targetInfo.targetAvailable -ne 0 -and (Get-Key $_.targetInfo) -eq $monitor.TargetKey })
+        # The path the monitor uses now comes first, so it keeps its display source
+        $ordered = @($candidates | Where-Object { ($_.flags -band [DisplayConfig]::PATH_ACTIVE) -ne 0 }) +
+            @($candidates | Where-Object { ($_.flags -band [DisplayConfig]::PATH_ACTIVE) -eq 0 })
+        $pick = $null
+        foreach ($path in $ordered) {
+            $source = Get-Key $path.sourceInfo
+            if (-not $usedSources.ContainsKey($source)) {
+                $usedSources[$source] = $true
+                $pick = $path
+                break
+            }
+        }
+        if ($null -eq $pick) { throw "No free display source for $($monitor.Name)" }
+        [DisplayConfig]::Activated($pick)
+    }
+    $flags = $action -bor [DisplayConfig]::SDC_USE_SUPPLIED_DISPLAY_CONFIG -bor [DisplayConfig]::SDC_ALLOW_CHANGES
+    if (-not $Validate) { $flags = $flags -bor [DisplayConfig]::SDC_SAVE_TO_DATABASE }
+    $result = [DisplayConfig]::Set([DisplayConfig+PathInfo[]]@($chosen), $flags)
+    if ($result -ne 0) { throw "Windows refused $Value (code $result)" }
+}
+
+try {
+    Add-Type -TypeDefinition $displayConfig
+    if ($Command -ne 'list' -and $Layout -eq '') {
+        throw "$Command needs a layout: extend, clone, only:ID, only:main or custom:ID,ID"
+    }
+    if ($Command -eq 'check') { Invoke-Layout $Layout $true }
+    if ($Command -eq 'set') { Invoke-Layout $Layout $false }
+    Get-State | ConvertTo-Json -Depth 4 -Compress
+    exit 0
+}
+catch {
+    [Console]::Error.WriteLine((ConvertTo-Json -Compress -InputObject @{ error = $_.Exception.Message }))
+    exit 1
+}
