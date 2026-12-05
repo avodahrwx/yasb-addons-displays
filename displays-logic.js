@@ -1,5 +1,5 @@
-// The rules behind the Displays widget: reading the helper's output, the tiles, the Prefs entries, the right click's
-// target, the bar icon and the tooltip. Plain JavaScript: QML imports it with `import "displays-logic.js" as Logic`,
+// The rules behind the Displays widget: reading the helper's output, the tiles, the display settings, the Prefs
+// entries, the right click's target, the bar icon and the tooltip. Plain JavaScript: QML imports it with `import "displays-logic.js" as Logic`,
 // and Node loads it for the tests.
 
 var LAYOUTS = ["extend", "clone", "single", "other"]
@@ -11,9 +11,53 @@ function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
+// Seconds a resolution, refresh rate or rotation change waits for Keep before it's put back
+var KEEP_SECONDS = 15
+var ROTATIONS = [0, 90, 180, 270]
+
+function positiveInt(value) {
+    return typeof value === "number" && isFinite(value) && value > 0 && Math.floor(value) === value
+}
+
+function byHighest(a, b) {
+    return b - a
+}
+
+// An active monitor's display settings from the helper's mode, rotation, hdr, modes and native fields, or null for a
+// monitor that's off or a report without them
+function parseDisplay(monitor) {
+    if (monitor.active !== true || !isObject(monitor.mode) || !Array.isArray(monitor.modes))
+        return null
+    var mode = monitor.mode
+    if (!positiveInt(mode.width) || !positiveInt(mode.height) || !positiveInt(mode.rate))
+        return null
+    var modes = []
+    monitor.modes.forEach(function (entry) {
+        if (!isObject(entry) || !positiveInt(entry.width) || !positiveInt(entry.height) || !Array.isArray(entry.rates))
+            return
+        var rates = entry.rates.filter(function (rate) { return positiveInt(rate) }).sort(byHighest)
+        if (rates.length > 0)
+            modes.push({ width: entry.width, height: entry.height, rates: rates })
+    })
+    var native = isObject(monitor.native) && positiveInt(monitor.native.width) && positiveInt(monitor.native.height)
+        ? { width: monitor.native.width, height: monitor.native.height } : null
+    var hdr = isObject(monitor.hdr) ? monitor.hdr : {}
+    return {
+        width: mode.width,
+        height: mode.height,
+        rate: mode.rate,
+        hz: typeof mode.hz === "number" && isFinite(mode.hz) && mode.hz > 0 ? mode.hz : mode.rate,
+        rotation: ROTATIONS.indexOf(monitor.rotation) >= 0 ? monitor.rotation : 0,
+        hdrSupported: hdr.supported === true,
+        hdrOn: hdr.on === true,
+        modes: modes,
+        native: native,
+    }
+}
+
 // The helper's output as { ok, state, error }. A state is { layout, monitors }, and each monitor
-// { id, name, connection, active, main, hmonitor }; hmonitor is the monitor's Windows handle (HMONITOR) as a number,
-// 0 when the monitor is off
+// { id, name, connection, active, main, hmonitor, display }; hmonitor is the monitor's Windows handle (HMONITOR) as a
+// number, 0 when the monitor is off; display is the monitor's settings (see parseDisplay) or null
 function parseState(text) {
     var parsed
     try {
@@ -39,6 +83,7 @@ function parseState(text) {
             active: monitor.active === true,
             main: monitor.main === true,
             hmonitor: typeof monitor.hmonitor === "number" && isFinite(monitor.hmonitor) ? monitor.hmonitor : 0,
+            display: parseDisplay(monitor),
         })
     }
     return { ok: true, state: { layout: parsed.layout, monitors: monitors }, error: "" }
@@ -268,6 +313,100 @@ function switchError(state, layout) {
     return "Windows couldn't switch to " + label(state, layout)
 }
 
+function resolutionLabel(width, height) {
+    return width + " × " + height
+}
+
+// The Resolution drop-down: each resolution once, largest first, the monitor's own marked as recommended
+function modeTable(display) {
+    if (!isObject(display) || !Array.isArray(display.modes))
+        return []
+    var native = isObject(display.native) ? display.native : null
+    return display.modes.slice()
+        .sort(function (a, b) { return b.width * b.height - a.width * a.height || b.width - a.width })
+        .map(function (entry) {
+            var recommended = native !== null && entry.width === native.width && entry.height === native.height
+            return {
+                value: entry.width + "x" + entry.height,
+                width: entry.width,
+                height: entry.height,
+                rates: entry.rates,
+                label: resolutionLabel(entry.width, entry.height) + (recommended ? " (recommended)" : ""),
+                recommended: recommended,
+            }
+        })
+}
+
+// A refresh rate as Windows Settings writes it: a whole-number rate one below another on the list is the NTSC rate,
+// that one over 1.001 (59 is 59.94 Hz next to 60)
+function rateLabel(rate, rates) {
+    if (Array.isArray(rates) && rates.indexOf(rate + 1) >= 0)
+        return Math.round((rate + 1) / 1.001 * 100) / 100 + " Hz"
+    return rate + " Hz"
+}
+
+// The rate to use after picking a resolution: the current one when it's offered, otherwise the highest
+function rateFor(entry, currentRate) {
+    if (!isObject(entry) || !Array.isArray(entry.rates) || entry.rates.length === 0)
+        return 0
+    return entry.rates.indexOf(currentRate) >= 0 ? currentRate : entry.rates[0]
+}
+
+function modeLabel(width, height, rate, rates) {
+    return resolutionLabel(width, height) + " at " + rateLabel(rate, rates)
+}
+
+function orientations() {
+    return [
+        { value: 0, label: "Landscape" },
+        { value: 90, label: "Portrait" },
+        { value: 180, label: "Landscape (flipped)" },
+        { value: 270, label: "Portrait (flipped)" },
+    ]
+}
+
+function orientationLabel(degrees) {
+    var list = orientations()
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].value === degrees)
+            return list[i].label
+    }
+    return list[0].label
+}
+
+// Which parts of a monitor card's Display settings show: the section for a monitor that's on and reported its
+// settings, HDR where it's supported, and the main display button on any other monitor
+function controlsFor(monitor) {
+    var display = isObject(monitor) ? monitor.display : null
+    var on = isObject(display) && monitor.active === true
+    return { settings: on, hdr: on && display.hdrSupported === true, makeMain: on && monitor.main !== true }
+}
+
+// A pending change's countdown at the time now (milliseconds): whole seconds left, and whether it ran out
+function pendingState(pending, now) {
+    if (!isObject(pending) || typeof pending.deadline !== "number")
+        return { active: false, seconds: 0, expired: false }
+    return {
+        active: true,
+        seconds: Math.max(0, Math.ceil((pending.deadline - now) / 1000)),
+        expired: now >= pending.deadline,
+    }
+}
+
+// The drawing on the bar: the layout in use, or "other" (a monitor with a question mark) for anything else or an error
+function iconShape(state, error) {
+    if ((typeof error === "string" && error !== "") || !isObject(state))
+        return "other"
+    return state.layout === "extend" || state.layout === "clone" || state.layout === "single" ? state.layout : "other"
+}
+
+// The popup's line when Windows refuses a resolution, refresh rate or rotation
+function settingError(label) {
+    return "Windows couldn't set " + label
+}
+
 if (typeof module !== "undefined")
-    module.exports = { parseState, errorText, monitorsOf, activeMonitors, displayName, subtitle, current, tiles, label,
-        layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError }
+    module.exports = { KEEP_SECONDS, parseState, errorText, monitorsOf, activeMonitors, displayName, subtitle, current,
+        tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
+        resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
+        pendingState, iconShape, settingError }

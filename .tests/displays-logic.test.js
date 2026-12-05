@@ -26,7 +26,7 @@ test("parseState reads the helper's output and fills in what's missing", () => {
     const parsed = logic.parseState(text)
     assert.equal(parsed.ok, true)
     assert.deepEqual(parsed.state, { layout: "extend",
-        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0 }] })
+        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0, display: null }] })
 })
 
 test("parseState keeps a numeric hmonitor and turns anything else into 0", () => {
@@ -161,4 +161,129 @@ test("tooltip names the layout and the right click", () => {
 test("switchError names the layout that failed", () => {
     assert.equal(logic.switchError(extended, "clone"), "Windows couldn't switch to Mirrored")
     assert.equal(logic.switchError(threePartial, "custom:BNQ78E5-SERIAL3"), "Windows couldn't turn that monitor on or off")
+})
+
+// An active monitor's display settings as the helper reports them, with made-up values
+const dellSettings = {
+    mode: { width: 3840, height: 2160, hz: 59.94, rate: 59 },
+    rotation: 0,
+    hdr: { supported: true, on: false },
+    modes: [
+        { width: 1920, height: 1080, rates: [60, 120, 59] },
+        { width: 3840, height: 2160, rates: [120, 60, 59, 23, 24] },
+        { width: 2560, height: 1440, rates: [100, 120] },
+    ],
+    native: { width: 3840, height: 2160 },
+}
+
+function parsedDell(extra) {
+    const text = JSON.stringify({ layout: "extend", monitors: [{ ...dell, hmonitor: 1, ...dellSettings, ...extra }] })
+    return logic.parseState(text).state.monitors[0]
+}
+
+test("parseState reads an active monitor's display settings", () => {
+    const display = parsedDell({}).display
+    assert.deepEqual(display, {
+        width: 3840, height: 2160, rate: 59, hz: 59.94, rotation: 0, hdrSupported: true, hdrOn: false,
+        modes: [
+            { width: 1920, height: 1080, rates: [120, 60, 59] },
+            { width: 3840, height: 2160, rates: [120, 60, 59, 24, 23] },
+            { width: 2560, height: 1440, rates: [120, 100] },
+        ],
+        native: { width: 3840, height: 2160 },
+    })
+})
+
+test("parseState gives no display settings to a monitor that's off or has none", () => {
+    assert.equal(parsedDell({ active: false }).display, null)
+    assert.equal(parsedDell({ mode: undefined }).display, null)
+    assert.equal(parsedDell({ mode: { width: 0, height: 2160, rate: 59 } }).display, null)
+})
+
+test("parseState drops broken modes and fills in the rest", () => {
+    const display = parsedDell({
+        modes: [{ width: 1920, height: 1080, rates: [60, "x", -1, 59.5] }, { width: "1", height: 2, rates: [60] },
+            { width: 800, height: 600, rates: [] }],
+        rotation: 45, hdr: null, native: { width: 0, height: 0 }, mode: { width: 1920, height: 1080, rate: 60 },
+    }).display
+    assert.deepEqual(display.modes, [{ width: 1920, height: 1080, rates: [60] }])
+    assert.equal(display.rotation, 0)
+    assert.equal(display.hz, 60)
+    assert.equal(display.hdrSupported, false)
+    assert.equal(display.native, null)
+})
+
+test("modeTable lists resolutions largest first and marks the native one", () => {
+    const table = logic.modeTable(parsedDell({}).display)
+    assert.deepEqual(table.map(entry => entry.label), ["3840 × 2160 (recommended)", "2560 × 1440", "1920 × 1080"])
+    assert.deepEqual(table.map(entry => entry.value), ["3840x2160", "2560x1440", "1920x1080"])
+    assert.deepEqual(table[0].rates, [120, 60, 59, 24, 23])
+    assert.equal(table[0].recommended, true)
+    assert.deepEqual(logic.modeTable(null), [])
+})
+
+test("rateLabel writes a rate one below another on the list as NTSC", () => {
+    const rates = [120, 119, 60, 59, 24, 23, 144]
+    assert.equal(logic.rateLabel(59, rates), "59.94 Hz")
+    assert.equal(logic.rateLabel(60, rates), "60 Hz")
+    assert.equal(logic.rateLabel(23, rates), "23.98 Hz")
+    assert.equal(logic.rateLabel(119, rates), "119.88 Hz")
+    assert.equal(logic.rateLabel(144, rates), "144 Hz")
+    assert.equal(logic.rateLabel(59, [59]), "59 Hz")
+})
+
+test("rateFor keeps the rate when the resolution offers it, otherwise takes the highest", () => {
+    const entry = { rates: [120, 60, 59] }
+    assert.equal(logic.rateFor(entry, 60), 60)
+    assert.equal(logic.rateFor(entry, 144), 120)
+    assert.equal(logic.rateFor(null, 60), 0)
+})
+
+test("modeLabel names a resolution and rate", () => {
+    assert.equal(logic.modeLabel(3840, 2160, 59, [60, 59]), "3840 × 2160 at 59.94 Hz")
+    assert.equal(logic.modeLabel(2560, 1440, 144, [144]), "2560 × 1440 at 144 Hz")
+})
+
+test("orientations and their labels", () => {
+    assert.deepEqual(logic.orientations(), [
+        { value: 0, label: "Landscape" }, { value: 90, label: "Portrait" },
+        { value: 180, label: "Landscape (flipped)" }, { value: 270, label: "Portrait (flipped)" },
+    ])
+    assert.equal(logic.orientationLabel(90), "Portrait")
+    assert.equal(logic.orientationLabel(45), "Landscape")
+})
+
+test("controlsFor shows the settings, HDR and the main display button only where they apply", () => {
+    assert.deepEqual(logic.controlsFor(parsedDell({})), { settings: true, hdr: true, makeMain: false })
+    assert.deepEqual(logic.controlsFor(parsedDell({ main: false, hdr: { supported: false, on: false } })),
+        { settings: true, hdr: false, makeMain: true })
+    assert.deepEqual(logic.controlsFor(parsedDell({ active: false })), { settings: false, hdr: false, makeMain: false })
+    assert.deepEqual(logic.controlsFor(null), { settings: false, hdr: false, makeMain: false })
+})
+
+test("pendingState counts down to the deadline", () => {
+    const pending = { id: "A", label: "x", deadline: 20000 }
+    assert.deepEqual(logic.pendingState(pending, 5000), { active: true, seconds: 15, expired: false })
+    assert.deepEqual(logic.pendingState(pending, 19100), { active: true, seconds: 1, expired: false })
+    assert.deepEqual(logic.pendingState(pending, 20000), { active: true, seconds: 0, expired: true })
+    assert.deepEqual(logic.pendingState(pending, 25000), { active: true, seconds: 0, expired: true })
+    assert.deepEqual(logic.pendingState(null, 5000), { active: false, seconds: 0, expired: false })
+    assert.equal(logic.KEEP_SECONDS, 15)
+})
+
+test("iconShape draws the layout, and a question mark for anything else or an error", () => {
+    assert.equal(logic.iconShape(extended, ""), "extend")
+    assert.equal(logic.iconShape(mirrored, ""), "clone")
+    assert.equal(logic.iconShape(one, ""), "single")
+    assert.equal(logic.iconShape({ layout: "other", monitors: [] }, ""), "other")
+    assert.equal(logic.iconShape(extended, "Couldn't read the displays"), "other")
+    assert.equal(logic.iconShape(null, ""), "other")
+})
+
+test("iconFor gives an empty glyph when the icons are left to be drawn", () => {
+    assert.equal(logic.iconFor(extended, { extend: "", clone: "", single: "", unknown: "" }, ""), "")
+})
+
+test("settingError names the change", () => {
+    assert.equal(logic.settingError("2560 × 1440 at 144 Hz"), "Windows couldn't set 2560 × 1440 at 144 Hz")
 })
