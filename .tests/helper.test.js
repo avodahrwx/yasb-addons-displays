@@ -36,6 +36,17 @@ test("list prints this PC's layout and monitors", { skip }, () => {
     }
     assert.ok(state.monitors.some(monitor => monitor.active))
     assert.ok(state.monitors.filter(monitor => monitor.main).length <= 1)
+    const handles = []
+    for (const monitor of state.monitors) {
+        if (monitor.active) {
+            assert.ok(Number.isInteger(monitor.hmonitor) && monitor.hmonitor > 0, `${monitor.id} has no hmonitor`)
+            handles.push(monitor.hmonitor)
+        } else {
+            assert.equal(monitor.hmonitor, 0, `${monitor.id} is off but has an hmonitor`)
+        }
+    }
+    if (state.layout === "extend")
+        assert.equal(new Set(handles).size, handles.length, "extended monitors have distinct hmonitors")
 })
 
 test("check accepts every tile's layout and changes nothing", { skip }, () => {

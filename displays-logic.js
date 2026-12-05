@@ -12,7 +12,8 @@ function isObject(value) {
 }
 
 // The helper's output as { ok, state, error }. A state is { layout, monitors }, and each monitor
-// { id, name, connection, active, main }
+// { id, name, connection, active, main, hmonitor }; hmonitor is the monitor's Windows handle (HMONITOR) as a number,
+// 0 when the monitor is off
 function parseState(text) {
     var parsed
     try {
@@ -37,6 +38,7 @@ function parseState(text) {
             connection: typeof monitor.connection === "string" ? monitor.connection : "",
             active: monitor.active === true,
             main: monitor.main === true,
+            hmonitor: typeof monitor.hmonitor === "number" && isFinite(monitor.hmonitor) ? monitor.hmonitor : 0,
         })
     }
     return { ok: true, state: { layout: parsed.layout, monitors: monitors }, error: "" }

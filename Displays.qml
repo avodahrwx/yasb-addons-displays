@@ -533,8 +533,8 @@ Item {
                                 }
                             }
 
-                            // The sliders come from YASB's DisplayBrightness, matched by the monitor's name. A monitor
-                            // that's off, or that DDC/CI can't reach, has none
+                            // The sliders come from YASB's DisplayBrightness, matched by the monitor's Windows
+                            // handle, not its name. A monitor that's off, or that DDC/CI can't reach, has none
                             Repeater {
                                 model: screenLevels.displays
 
@@ -548,7 +548,7 @@ Item {
 
                                     Layout.fillWidth: true
                                     Layout.topMargin: 4
-                                    visible: card.modelData.active && name === card.modelData.name
+                                    visible: card.modelData.active && card.modelData.hmonitor !== 0 && monitor === card.modelData.hmonitor
                                     spacing: 0
 
                                     LevelRow {

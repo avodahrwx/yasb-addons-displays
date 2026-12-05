@@ -26,7 +26,17 @@ test("parseState reads the helper's output and fills in what's missing", () => {
     const parsed = logic.parseState(text)
     assert.equal(parsed.ok, true)
     assert.deepEqual(parsed.state, { layout: "extend",
-        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true }] })
+        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0 }] })
+})
+
+test("parseState keeps a numeric hmonitor and turns anything else into 0", () => {
+    const monitor = { id: "A-1", name: "A", active: true, main: true }
+    const read = hmonitor => logic.parseState(JSON.stringify({ layout: "extend", monitors: [{ ...monitor, hmonitor }] }))
+        .state.monitors[0].hmonitor
+    assert.equal(read(65793), 65793)
+    assert.equal(read("65793"), 0)
+    assert.equal(read(null), 0)
+    assert.equal(read(undefined), 0)
 })
 
 test("parseState refuses output that isn't a state", () => {

@@ -84,6 +84,25 @@ public static class DisplayConfig
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string monitorDevicePath;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SourceName
+    {
+        public DeviceInfoHeader header;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string viewGdiDeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int left; public int top; public int right; public int bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MonitorInfoEx
+    {
+        public uint size; public Rect monitor; public Rect work; public uint flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string device;
+    }
+
+    delegate bool MonitorEnumProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+
     public class Config { public PathInfo[] Paths; public ModeInfo[] Modes; }
 
     [DllImport("user32.dll")]
@@ -95,6 +114,15 @@ public static class DisplayConfig
 
     [DllImport("user32.dll")]
     static extern int DisplayConfigGetDeviceInfo(ref TargetName request);
+
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+    static extern int DisplayConfigGetSourceName(ref SourceName request);
+
+    [DllImport("user32.dll")]
+    static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfoEx info);
 
     [DllImport("user32.dll")]
     static extern int SetDisplayConfig(uint numPaths, [In] PathInfo[] paths, uint numModes, [In] ModeInfo[] modes,
@@ -136,6 +164,34 @@ public static class DisplayConfig
         if (result != 0)
             throw new InvalidOperationException("DisplayConfigGetDeviceInfo failed with code " + result);
         return request;
+    }
+
+    // The HMONITOR (as a number) of the display a source shows, or 0 when Windows has none for it
+    public static long GetMonitorHandle(LUID adapterId, uint sourceId)
+    {
+        SourceName request = new SourceName();
+        request.header.type = 1; // DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+        request.header.size = (uint)Marshal.SizeOf(typeof(SourceName));
+        request.header.adapterId = adapterId;
+        request.header.id = sourceId;
+        if (DisplayConfigGetSourceName(ref request) != 0)
+            return 0;
+        string wanted = request.viewGdiDeviceName;
+        long found = 0;
+        MonitorEnumProc callback = delegate(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data)
+        {
+            MonitorInfoEx info = new MonitorInfoEx();
+            info.size = (uint)Marshal.SizeOf(typeof(MonitorInfoEx));
+            if (GetMonitorInfoW(monitor, ref info) && info.device == wanted)
+            {
+                found = monitor.ToInt64();
+                return false;
+            }
+            return true;
+        };
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, callback, IntPtr.Zero);
+        GC.KeepAlive(callback);
+        return found;
     }
 
     // The path turned on, with no modes, so Windows picks each monitor's mode and position
@@ -212,7 +268,9 @@ function Read-Monitors {
         $name = [DisplayConfig]::GetTargetName($target.adapterId, $target.id)
         $activePath = @($active.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $key }) | Select-Object -First 1
         $isMain = $false
+        $handle = [int64]0
         if ($null -ne $activePath) {
+            $handle = [DisplayConfig]::GetMonitorHandle($activePath.sourceInfo.adapterId, $activePath.sourceInfo.id)
             $index = $activePath.sourceInfo.modeInfoIdx
             if ($index -lt $active.Modes.Count) {
                 $mode = $active.Modes[$index]
@@ -225,7 +283,8 @@ function Read-Monitors {
             Connection = Get-Connection $target.outputTechnology
             Active     = $null -ne $activePath
             Main       = $isMain
-            TargetKey  = $key
+            Handle     = $handle
+            TargetKey = $key
         }
     }
     @($monitors)
@@ -247,7 +306,8 @@ function Get-State {
     [ordered]@{
         layout   = Read-Layout
         monitors = @($monitors | ForEach-Object {
-                [ordered]@{ id = $_.Id; name = $_.Name; connection = $_.Connection; active = $_.Active; main = $_.Main }
+                [ordered]@{ id = $_.Id; name = $_.Name; connection = $_.Connection; active = $_.Active; main = $_.Main
+                    hmonitor = $_.Handle }
             })
     }
 }
