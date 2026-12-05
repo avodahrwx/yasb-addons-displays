@@ -59,6 +59,14 @@ Without Prefs, the right click swaps between Extended and the main display alone
 
 Each monitor is known by the maker and model code in its EDID and by its serial number, so a pick in Prefs survives moving the monitor to another port. A monitor that reports no serial number is known by its maker, model code and an id from the port it's connected to.
 
+## More for YASB
+
+- [YASB](https://github.com/amnweb/yasb): the status bar for Windows that these addons run on.
+- [yasb-addons](https://github.com/amnweb/yasb-addons): the official collection of YASB addons.
+- [Catelier](https://github.com/avodahrwx/catelier): a Catppuccin bar for YASB 3, with its Purrlescence theme, Taboret layout and widgets for komorebi and GlazeWM. It comes with Prefs, Displays and Drives.
+- [Prefs](https://github.com/avodahrwx/yasb-addons-prefs): one settings panel for your theme, layout and widgets, kept in a file that updates never touch.
+- [Drives](https://github.com/avodahrwx/yasb-addons-drives): how full your drives are and how healthy each disk is.
+
 ## License
 
 MIT
