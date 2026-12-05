@@ -815,7 +815,10 @@ function Set-Main($Monitor, [bool] $Validate) {
             try {
                 $original = $originals[$gdi]
                 $back = [DisplayConfig]::Moved($original, $original.positionX, $original.positionY)
-                [void][DisplayConfig]::ChangeSettings($gdi, $back, $pending)
+                # The display that was at 0,0 was the main display; flag it main again
+                $flags = $pending
+                if ($original.positionX -eq 0 -and $original.positionY -eq 0) { $flags = $flags -bor [DisplayConfig]::CDS_SET_PRIMARY }
+                [void][DisplayConfig]::ChangeSettings($gdi, $back, $flags)
             }
             catch { }
         }
