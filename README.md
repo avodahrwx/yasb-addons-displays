@@ -46,7 +46,7 @@ Without Prefs, the right click swaps between Extended and the main display alone
 ## What happens when you switch
 
 - Screens go dark for a moment while Windows changes the layout, as with Win+P.
-- If every screen stays dark, for example after picking a monitor that's turned off, press Win+P and choose Extend. Win+P switches layouts without YASB.
+- If every screen stays dark, for example after picking a monitor that's turned off, press Win+P to open Windows' display switcher, use the arrow keys to reach Extend, and press Enter. You can do this without seeing the screen, and it works without YASB.
 - komorebi and GlazeWM notice the change themselves. komorebi keeps the workspaces of a monitor that turns off and restores them when it comes back; set `display_index_preferences` in `komorebi.json`, as komorebi recommends, so monitor numbers stay the same. Windows from a monitor that turns off wait on the remaining screen until it comes back.
 - Sound through a monitor's speakers moves to another output when that monitor turns off.
 - Windows moves windows off a monitor that turns off. To have them go back when it returns, turn on **Remember window locations based on monitor connection** in Settings > System > Display > Multiple displays.
