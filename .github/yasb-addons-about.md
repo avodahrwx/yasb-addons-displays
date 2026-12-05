@@ -1,0 +1,3 @@
+Displays puts your monitors on the bar. Its icon shows the layout in use. A left click opens a popup where you switch between Extended, Mirrored and each monitor alone, like Win+P, and set each monitor's brightness and contrast. With three or more monitors you can turn on any combination. A right click swaps between two layouts you pick in Prefs, such as Extended and one monitor for gaming.
+
+What it runs: displays.ps1, with Windows PowerShell and -ExecutionPolicy Bypass for that run only. The script uses Windows' display configuration API to read and switch the layout, and reads each monitor's name and serial number. It makes no network calls, needs no admin rights, and writes no files. Brightness and contrast use YASB's own DisplayBrightness.
