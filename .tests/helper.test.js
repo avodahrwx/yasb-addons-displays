@@ -107,3 +107,50 @@ test("set and check need a layout", { skip }, () => {
     assert.equal(result.status, 1)
     assert.match(logic.errorText(result.stderr, ""), /^set needs a layout/)
 })
+
+test("check accepts every setting change on each active monitor and changes nothing", { skip }, () => {
+    const before = list()
+    for (const monitor of before.monitors.filter(entry => entry.active)) {
+        const display = monitor.display
+        const other = display.modes[1] ?? display.modes[0]
+        const changes = [
+            ["mode", monitor.id, `${display.width}x${display.height}@${display.rate}`],
+            ["mode", monitor.id, `${other.width}x${other.height}@${other.rates[0]}`],
+            ["rotate", monitor.id, "90"],
+            ["rotate", monitor.id, "0"],
+            ["keep", monitor.id],
+            ["revert", monitor.id],
+            ["main", monitor.id],
+        ]
+        if (display.hdrSupported)
+            changes.push(["hdr", monitor.id, display.hdrOn ? "off" : "on"])
+        for (const change of changes) {
+            const result = run("check", ...change)
+            assert.equal(result.status, 0, `check ${change.join(" ")}: ${result.stderr}`)
+        }
+    }
+    assert.deepEqual(list(), before)
+})
+
+test("check refuses a mode the monitor doesn't offer", { skip }, () => {
+    const monitor = list().monitors.find(entry => entry.active)
+    const result = run("check", "mode", monitor.id, "123x45@67")
+    assert.equal(result.status, 1)
+    assert.equal(logic.errorText(result.stderr, ""), `${monitor.name} has no 123x45 mode`)
+})
+
+test("check refuses values a change doesn't take", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    const cases = [
+        [["mode", id, "big"], "mode needs WIDTHxHEIGHT@RATE, such as 2560x1440@144, not 'big'"],
+        [["rotate", id, "45"], "rotate needs 0, 90, 180 or 270, not '45'"],
+        [["hdr", id, "maybe"], "hdr needs on or off, not 'maybe'"],
+        [["main"], "main needs a monitor id"],
+        [["keep", "NOT-A-MONITOR"], "No connected monitor has the id NOT-A-MONITOR"],
+    ]
+    for (const [args, message] of cases) {
+        const result = run("check", ...args)
+        assert.equal(result.status, 1, args.join(" "))
+        assert.equal(logic.errorText(result.stderr, ""), message)
+    }
+})
