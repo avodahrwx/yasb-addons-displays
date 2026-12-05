@@ -49,6 +49,29 @@ test("list prints this PC's layout and monitors", { skip }, () => {
         assert.equal(new Set(handles).size, handles.length, "extended monitors have distinct hmonitors")
 })
 
+test("list gives each active monitor its mode, modes, rotation and HDR", { skip }, () => {
+    const state = list()
+    for (const monitor of state.monitors.filter(entry => entry.active)) {
+        const display = monitor.display
+        assert.ok(display, `${monitor.id} has no display settings`)
+        assert.ok(display.modes.length > 0, `${monitor.id} lists no modes`)
+        const entry = display.modes.find(mode => mode.width === display.width && mode.height === display.height)
+        assert.ok(entry, `${monitor.id}'s mode ${display.width}x${display.height} isn't among its modes`)
+        assert.ok(entry.rates.includes(display.rate), `${monitor.id}'s ${display.rate} Hz isn't offered at its resolution`)
+        assert.ok(display.hz > 0)
+        assert.ok([0, 90, 180, 270].includes(display.rotation))
+        assert.equal(typeof display.hdrSupported, "boolean")
+        assert.equal(typeof display.hdrOn, "boolean")
+        assert.ok(display.native !== null, `${monitor.id} has no native resolution`)
+        const areas = display.modes.map(mode => mode.width * mode.height)
+        assert.deepEqual(areas, [...areas].sort((a, b) => b - a), "modes are largest first")
+        assert.equal(new Set(display.modes.map(mode => `${mode.width}x${mode.height}`)).size, display.modes.length,
+            "each resolution once")
+    }
+    for (const monitor of state.monitors.filter(entry => !entry.active))
+        assert.equal(monitor.display, null)
+})
+
 test("check accepts every tile's layout and changes nothing", { skip }, () => {
     const before = list()
     const layouts = ["extend", "only:main", ...before.monitors.map(monitor => "only:" + monitor.id)]
