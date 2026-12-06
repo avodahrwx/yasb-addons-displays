@@ -22,6 +22,11 @@ ColumnLayout {
     property int badge: 0
     property color badgeColor
     property color badgeTextColor
+    // The gap between the content's rows, and between the header and the content while open
+    property int contentSpacing: 6
+    // The height animates only after the user opens or closes it, so a section created open, or rebuilt, appears at
+    // full height
+    property bool animate: false
     default property alias content: body.data
 
     signal toggled()
@@ -39,9 +44,18 @@ ColumnLayout {
         Accessible.role: Accessible.Button
         Accessible.name: section.badge > 0 ? qsTr("%1, %2 changed").arg(section.title).arg(section.badge)
                                            : section.title
-        Accessible.onPressAction: section.toggled()
-        Keys.onReturnPressed: section.toggled()
-        Keys.onSpacePressed: section.toggled()
+        Accessible.onPressAction: {
+            section.animate = true
+            section.toggled()
+        }
+        Keys.onReturnPressed: {
+            section.animate = true
+            section.toggled()
+        }
+        Keys.onSpacePressed: {
+            section.animate = true
+            section.toggled()
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -96,7 +110,10 @@ ColumnLayout {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: section.toggled()
+            onClicked: {
+                section.animate = true
+                section.toggled()
+            }
         }
     }
 
@@ -105,11 +122,13 @@ ColumnLayout {
         id: holder
 
         Layout.fillWidth: true
-        implicitHeight: section.open ? body.implicitHeight : 0
+        implicitHeight: section.open ? body.implicitHeight + section.contentSpacing : 0
         clip: true
         visible: implicitHeight > 0
 
         Behavior on implicitHeight {
+            enabled: section.animate
+
             NumberAnimation {
                 duration: section.duration
                 easing.type: Easing.OutCubic
@@ -119,8 +138,9 @@ ColumnLayout {
         ColumnLayout {
             id: body
 
+            y: section.contentSpacing
             width: parent.width
-            spacing: 6
+            spacing: section.contentSpacing
         }
     }
 }
