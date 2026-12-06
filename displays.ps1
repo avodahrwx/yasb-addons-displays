@@ -19,10 +19,12 @@
 
     -PendingFile PATH      The pending change's file, by default in %LOCALAPPDATA%\YASB; the tests pass one of their own.
                            list reports the pending change as pending: null or { id, label, deadline }, the deadline in Unix milliseconds.
-                           Exactly one of keep, revert, the timer and the stale check ends a change: each first takes
-                           the file, opened for itself alone, and deletes it. A change long past its deadline whose timer no longer runs is put back by list or
-                           the next change. set, mode, rotate and main are refused while a change is pending. What the
-                           timer and the stale check do goes to avodahrwx.displays.log next to the pending file.
+                           The file is written once, after its timer starts, and never replaced. Exactly one of keep,
+                           revert, the timer and the stale check ends a change: each first takes the file, opened for
+                           itself alone, and deletes it. A change past its deadline whose timer no longer runs is put
+                           back by list or the next change. set, mode, rotate and main are refused while a change is
+                           pending. What the timer and the stale check do goes to avodahrwx.displays.log next to the
+                           pending file.
 
     LAYOUT is extend, clone, only:ID, only:main or custom:ID,ID,... (those monitors, extended). On failure the
     script writes {"error": "..."} to the error output and exits with 1. Needs no admin rights. Runs in Windows
@@ -46,19 +48,27 @@ $changes = 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main'
 $pendingPath = if ($PendingFile -ne '') { $PendingFile } else { Join-Path $env:LOCALAPPDATA 'YASB\avodahrwx.displays.pending.json' }
 # The log of what the timer and the stale check did, next to the pending file
 $logPath = Join-Path (Split-Path -Parent $pendingPath) 'avodahrwx.displays.log'
-# Milliseconds a change waits for Keep; how long past its deadline a file with no running timer is still taken as
-# pending; how long the timer keeps trying an unreadable file past the deadline; how old a malformed file gets before
-# it's moved aside
+# Milliseconds a change waits for Keep; how long past its deadline a change whose recorded timer is gone is still taken
+# as pending; the same for a file with no timer recorded; how long the timer keeps trying an unreadable file past the
+# deadline; how old a malformed file gets before it's moved aside; how long a new timer waits for its file to appear
 $keepMilliseconds = 15000
+$deadTimerMilliseconds = 2000
 $staleMilliseconds = 30000
 $graceMilliseconds = 60000
 $malformedMilliseconds = 60000
+$firstReadMilliseconds = 10000
 
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
-# Adds a line to the log, which keeps its last 50 lines. Never throws
+# Adds a line to the log, which keeps its last 50 lines. Appends from several processes take turns through a named
+# mutex, waited for up to 2 seconds (after that the line is written anyway). Never throws
 function Write-Log([string] $Message) {
+    $mutex = $null
+    $owned = $false
     try {
+        $mutex = [Threading.Mutex]::new($false, 'Local\avodahrwx.displays.log')
+        try { $owned = $mutex.WaitOne(2000) }
+        catch [Threading.AbandonedMutexException] { $owned = $true }
         $folder = Split-Path -Parent $logPath
         if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
         $lines = @()
@@ -68,6 +78,10 @@ function Write-Log([string] $Message) {
         [IO.File]::WriteAllText($logPath, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
     }
     catch { }
+    finally {
+        if ($owned) { try { $mutex.ReleaseMutex() } catch { } }
+        if ($null -ne $mutex) { $mutex.Dispose() }
+    }
 }
 
 function Test-Number($Value) {
@@ -111,7 +125,8 @@ function ConvertTo-Pending([string] $Text) {
 function Read-PendingFile([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Status = 'none'; Pending = $null } }
     try {
-        # Shared for delete too, so reading never stops another actor from taking the file
+        # Shared for writing and delete, so a read doesn't fail while another reader has the file. A claim that comes
+        # while a read has it open fails, though (the claim shares nothing but delete), and tries again 100 ms later
         $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
         $stream = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
         try { $text = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false)).ReadToEnd() }
@@ -131,32 +146,27 @@ function Read-Pending {
     (Read-PendingFile $pendingPath).Pending
 }
 
-# Writes the pending file whole (a new file moved into place), so a reader never sees half of it. ReplaceOnly
-# updates the file and throws when it's gone, so an ended change never comes back
-function Write-Pending($Pending, [bool] $ReplaceOnly = $false) {
+# Writes the pending file, once and whole: a new file in the same folder is moved into place, so a reader never sees
+# half of it. The move fails when a pending file is already there, so one change never overwrites another, and of two
+# changes started together only one is recorded; the other gets 'A change is already waiting for Keep'
+function Write-Pending($Pending) {
     $folder = Split-Path -Parent $pendingPath
     if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
     $temporary = '{0}.{1}.tmp' -f $pendingPath, [Guid]::NewGuid().ToString('N')
     [IO.File]::WriteAllText($temporary, ($Pending | ConvertTo-Json -Compress -Depth 4), [Text.UTF8Encoding]::new($false))
-    $failure = $null
     try {
-        for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        for ($attempt = 0; ; $attempt++) {
             try {
-                if ($ReplaceOnly) {
-                    if (-not (Test-Path -LiteralPath $pendingPath)) { throw 'The pending change ended before its timer was recorded' }
-                    [IO.File]::Replace($temporary, $pendingPath, $null)
-                }
-                elseif (Test-Path -LiteralPath $pendingPath) { [IO.File]::Replace($temporary, $pendingPath, $null) }
-                else { [IO.File]::Move($temporary, $pendingPath) }
+                [IO.File]::Move($temporary, $pendingPath)
                 return
             }
             catch {
-                $failure = $_
-                if (-not (Test-Path -LiteralPath $pendingPath) -and $ReplaceOnly) { break }
+                if (Test-Path -LiteralPath $pendingPath) { throw 'A change is already waiting for Keep' }
+                # Held for a moment (a virus scan of the new file, say); the target is still free
+                if ($attempt -ge 4) { throw }
                 Start-Sleep -Milliseconds 50
             }
         }
-        throw $failure
     }
     finally { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
 }
@@ -183,7 +193,9 @@ function Move-Aside([string] $Path) {
 # gone, another change's, or held by another program. The file is opened shared only for delete, so no other actor
 # can open it until this one is done, and it's deleted before the handle closes. (A rename isn't enough: two actors
 # that both open the file before either renames it both succeed.) Fallback (the timer's last good read) stands in for
-# a file that turns out malformed; that file is kept as <pending file>.bad
+# a file that turns out malformed; that file is kept as <pending file>.bad. The claim and the revert after it aren't
+# one step: an actor killed between them (the timer at sign-out, say) leaves the change applied with no file. That's
+# accepted; the window is a few seconds
 function Claim-Pending([string] $Token, $Fallback = $null) {
     for ($attempt = 0; $attempt -lt 5; $attempt++) {
         if (-not (Test-Path -LiteralPath $pendingPath)) { return $null }
@@ -227,24 +239,18 @@ function Start-Watch([string] $Token) {
     Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Hidden -PassThru
 }
 
-# Records a change before it's applied, and starts its timer: YASB may stop this helper as soon as the screens change.
-# The file then gets the timer's process id and start time, so a later list can tell whether the timer still runs. If
-# any of it fails, the file is removed (its timer then exits) and nothing is applied
+# Starts a change's timer, then records the change, before it's applied: YASB may stop this helper as soon as the
+# screens change. The file is written once, complete, with the timer's process id and start time, so a later list can
+# tell whether the timer still runs. The timer waits up to 10 seconds for a file with its token; if this fails before
+# the file is written (or another change's file got there first), there's nothing to delete, nothing is applied, and
+# the timer exits by itself
 function Start-Pending($Monitor, [string] $Label, [string[]] $Revert) {
     $token = [Guid]::NewGuid().ToString('N')
+    $watcher = Start-Watch $token
+    $watcherStart = (Get-Process -Id $watcher.Id).StartTime.ToFileTimeUtc()
     $pending = [ordered]@{ token = $token; id = $Monitor.Id; label = $Label; deadline = (Get-Now) + $keepMilliseconds
-        revert = $Revert }
+        revert = $Revert; watcherPid = $watcher.Id; watcherStart = $watcherStart }
     Write-Pending $pending
-    try {
-        $watcher = Start-Watch $token
-        $pending.watcherPid = $watcher.Id
-        $pending.watcherStart = (Get-Process -Id $watcher.Id).StartTime.ToFileTimeUtc()
-        Write-Pending $pending $true
-    }
-    catch {
-        Remove-Pending $token
-        throw
-    }
     $token
 }
 
@@ -256,9 +262,11 @@ function Test-WatcherAlive($Pending) {
     try { return $process.StartTime.ToFileTimeUtc() -eq $Pending.watcherStart } catch { return $false }
 }
 
-# Reads the pending file as list and new changes see it. A change long past its deadline whose timer is gone (a
-# sign-out, say) is put back, unsaved, which is harmless when Windows already has those settings; a malformed file
-# a minute old is moved aside. Returns what the file holds after that
+# Reads the pending file as list and new changes see it. A change past its deadline whose timer is gone (a sign-out,
+# say) is put back, unsaved, the way the timer does it, which is harmless when Windows already has those settings:
+# 2 seconds past it when the file names the timer and that process no longer runs, 30 seconds past it when the file
+# names no timer. While the named timer runs, the change stays pending. A malformed file a minute old is moved aside.
+# Returns what the file holds after that
 function Read-CurrentPending {
     $read = Read-PendingFile $pendingPath
     if ($read.Status -eq 'malformed') {
@@ -272,11 +280,12 @@ function Read-CurrentPending {
     }
     if ($read.Status -ne 'ok') { return $read }
     $found = $read.Pending
-    if ($found.deadline + $staleMilliseconds -ge (Get-Now) -or (Test-WatcherAlive $found)) { return $read }
+    $wait = if ($found.watcherPid -gt 0) { $deadTimerMilliseconds } else { $staleMilliseconds }
+    if ($found.deadline + $wait -ge (Get-Now) -or (Test-WatcherAlive $found)) { return $read }
     $claimed = Claim-Pending $found.token
     if ($null -ne $claimed) {
         try {
-            Invoke-Revert $claimed | Out-Null
+            Invoke-RevertSafely $claimed
             Write-Log "Put back a stale pending change ($($claimed.label)); its timer had stopped"
         }
         catch { Write-Log "Couldn't put back a stale pending change ($($claimed.label)): $($_.Exception.Message)" }
@@ -289,11 +298,23 @@ function Assert-NothingPending {
     if ((Read-CurrentPending).Status -ne 'none') { throw 'A change is already waiting for Keep' }
 }
 
+$lockedMessage = 'Another program has the display settings file open; try again'
+
+# The pending file, read again a few times while it's there but can't be opened
+function Read-PendingPatiently {
+    for ($attempt = 0; ; $attempt++) {
+        $read = Read-PendingFile $pendingPath
+        if ($read.Status -ne 'unreadable' -or $attempt -ge 4) { return $read }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 # The pending change for this monitor, or an error
 function Get-PendingFor($Monitor) {
-    $pending = Read-Pending
-    if ($null -eq $pending -or $pending.id -ne $Monitor.Id) { throw "No change is waiting for Keep on $($Monitor.Name)" }
-    $pending
+    $read = Read-PendingPatiently
+    if ($read.Status -eq 'unreadable') { throw $lockedMessage }
+    if ($read.Status -ne 'ok' -or $read.Pending.id -ne $Monitor.Id) { throw "No change is waiting for Keep on $($Monitor.Name)" }
+    $read.Pending
 }
 
 # Claims this monitor's pending change for keep or revert, or an error
@@ -301,8 +322,9 @@ function Get-ClaimedFor($Monitor) {
     $pending = Get-PendingFor $Monitor
     $claimed = Claim-Pending $pending.token
     if ($null -ne $claimed) { return $claimed }
-    if ($null -ne (Read-Pending) -and (Read-Pending).token -eq $pending.token) {
-        throw "Another program holds the pending change on $($Monitor.Name); try again"
+    $read = Read-PendingPatiently
+    if ($read.Status -eq 'unreadable' -or ($read.Status -eq 'ok' -and $read.Pending.token -eq $pending.token)) {
+        throw $lockedMessage
     }
     throw "No change is waiting for Keep on $($Monitor.Name)"
 }
@@ -318,8 +340,9 @@ function Invoke-Revert($Pending) {
     }
 }
 
-# Applies a claimed change's revert, trying again 3 times a second apart; if it still fails, returns every display to
-# the configuration Windows has saved (only asks, for a check revert), logs it and throws the revert's error
+# Applies a claimed change's revert, trying again 3 times a second apart. If it still fails while the change's monitor
+# is connected and on, returns every display to the configuration Windows has saved (only asks, for a check revert);
+# with the monitor gone, there's nothing on screen to put back, so it only logs. Then throws the revert's error
 function Invoke-RevertSafely($Pending) {
     $failure = $null
     for ($attempt = 0; $attempt -le 3; $attempt++) {
@@ -331,6 +354,12 @@ function Invoke-RevertSafely($Pending) {
         catch { $failure = $_ }
     }
     Write-Log "Couldn't put back the pending change ($($Pending.label)): $($failure.Exception.Message)"
+    $present = $false
+    try { $present = @(Read-Monitors | Where-Object { $_.Id -eq $Pending.id -and $_.Active }).Count -gt 0 } catch { }
+    if (-not $present) {
+        Write-Log "The pending change's monitor isn't connected and on, so the saved configuration wasn't restored"
+        throw $failure
+    }
     try {
         Restore-Saved (@($Pending.revert)[0] -eq 'check')
         Write-Log 'Returned every display to the saved configuration instead'
@@ -340,11 +369,39 @@ function Invoke-RevertSafely($Pending) {
 }
 
 # The safety timer: waits for the deadline, then claims the change and puts it back unless Keep or Revert ended it.
-# A read that fails (another program holding the file) is tried again every 200 ms; the timer gives up on those only a
-# minute past the deadline, and still tries to claim and put the change back then
+# It starts before its file is written, so until it has read a file with its token it takes no file as not written
+# yet, polls every 100 ms, and exits after 10 seconds (the helper failed first, or another change's file got there
+# first; a file with another token makes it exit at once). After that, no file means the change ended. The change is
+# due at the deadline in the file or 15 seconds after the timer first read it, whichever comes first, so a clock set
+# back doesn't hold it. A read that fails (another program holding the file) is tried again every 200 ms; the timer
+# gives up on those only a minute past the deadline, and still tries to claim and put the change back then
 function Invoke-Watch([string] $Token) {
-    $lastKnown = $null
-    $deadline = (Get-Now) + $keepMilliseconds
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $read = Read-PendingFile $pendingPath
+        if ($read.Status -eq 'ok') {
+            if ($read.Pending.token -ne $Token) { return }
+            break
+        }
+        $limit = if ($read.Status -eq 'none') { $firstReadMilliseconds } else { $graceMilliseconds }
+        if ($clock.ElapsedMilliseconds -ge $limit) {
+            if ($read.Status -ne 'none') {
+                # A file that stayed unreadable or malformed all along may still be this change's
+                $claimed = Claim-Pending $Token
+                if ($null -ne $claimed) {
+                    Invoke-RevertSafely $claimed
+                    Write-Log "The timer put back the pending change ($($claimed.label)) after the file couldn't be read"
+                    return
+                }
+                Write-Log "The timer couldn't read its pending file for a minute and stopped"
+            }
+            return
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    $clock.Restart()
+    $lastKnown = $read.Pending
+    $deadline = $lastKnown.deadline
     $previous = ''
     while ($true) {
         $read = Read-PendingFile $pendingPath
@@ -361,9 +418,9 @@ function Invoke-Watch([string] $Token) {
             if ($read.Pending.token -ne $Token) { return }
             $lastKnown = $read.Pending
             $deadline = $lastKnown.deadline
-            $left = $deadline - (Get-Now)
+            $left = [math]::Min($deadline - (Get-Now), $keepMilliseconds - $clock.ElapsedMilliseconds)
             if ($left -gt 0) {
-                Start-Sleep -Milliseconds ([int][math]::Min($left, 1000))
+                Start-Sleep -Milliseconds ([int][math]::Max(1, [math]::Min($left, 1000)))
                 continue
             }
             $claimed = Claim-Pending $Token
@@ -374,7 +431,8 @@ function Invoke-Watch([string] $Token) {
             }
             # Gone, another change's, or held by another program: the next read tells which
         }
-        if ((Get-Now) -gt $deadline + $graceMilliseconds) {
+        if ((Get-Now) -gt $deadline + $graceMilliseconds -or
+            $clock.ElapsedMilliseconds -gt $keepMilliseconds + $graceMilliseconds) {
             $claimed = Claim-Pending $Token $lastKnown
             if ($null -ne $claimed) {
                 Invoke-RevertSafely $claimed

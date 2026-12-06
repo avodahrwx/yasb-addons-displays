@@ -57,6 +57,36 @@ function assertNoLeftovers() {
     assert.deepEqual(left, [])
 }
 
+// A PowerShell script in the test folder that first defines the named functions of displays.ps1, taken from its
+// syntax tree, and the variables they read, so one piece of the helper runs on its own against test files. Returns
+// the script's path
+function scriptWith(name, functions, body, paths = {}) {
+    const file = path.join(testFolder, `${name}.ps1`)
+    const pending = paths.pending ?? pendingFile
+    const log = paths.log ?? logFile
+    fs.writeFileSync(file, [
+        "Set-StrictMode -Version Latest",
+        "$ErrorActionPreference = 'Stop'",
+        "$tokens = $null; $errors = $null",
+        `$ast = [System.Management.Automation.Language.Parser]::ParseFile('${script}', [ref]$tokens, [ref]$errors)`,
+        `$wanted = @(${functions.map(entry => `'${entry}'`).join(", ")})`,
+        "$found = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)",
+        "foreach ($definition in $found) { if ($wanted -contains $definition.Name) { . ([scriptblock]::Create($definition.Extent.Text)) } }",
+        `$pendingPath = '${pending}'`,
+        `$logPath = '${log}'`,
+        "function Wait-Until([long] $At) { while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $At) { Start-Sleep -Milliseconds 5 } }",
+        body,
+    ].join("\n"))
+    return file
+}
+
+function scriptArgs(file) {
+    return ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file]
+}
+
+const fileFunctions = ["Get-Now", "Write-Log", "Test-Number", "ConvertTo-Pending", "Read-PendingFile", "Write-Pending",
+    "Claim-Pending"]
+
 function list() {
     const result = run("list")
     assert.equal(result.status, 0, result.stderr)
@@ -366,6 +396,231 @@ test("watch runs the revert at the deadline and deletes the file", { skip }, () 
     assert.equal(result.status, 0, result.stderr)
     assert.ok(Date.now() - started >= 1400, "watch waited for the deadline")
     assert.equal(fs.existsSync(pendingFile), false)
+})
+
+test("the pending file is written once, whole, and a second write fails", { skip }, () => {
+    clearPending()
+    const file = scriptWith("write-once", fileFunctions, [
+        "$first = [ordered]@{ token = 'T-A'; id = 'M'; label = 'First'; deadline = [long]1234; revert = @('check', 'rotate', 'M', '0')",
+        "    watcherPid = 11; watcherStart = [long]22 }",
+        "Write-Pending $first",
+        "$second = [ordered]@{ token = 'T-B'; id = 'M'; label = 'Second'; deadline = [long]5678; revert = @('check', 'rotate', 'M', '90')",
+        "    watcherPid = 33; watcherStart = [long]44 }",
+        "$message = ''",
+        "try { Write-Pending $second } catch { $message = $_.Exception.Message }",
+        "$read = Read-PendingFile $pendingPath",
+        "$other = Claim-Pending 'T-OTHER'",
+        "$stayed = Test-Path -LiteralPath $pendingPath",
+        "$claimed = Claim-Pending 'T-A'",
+        "[ordered]@{ message = $message; status = $read.Status; pending = $read.Pending; other = $null -eq $other",
+        "    stayed = $stayed; claimed = $claimed.token; gone = -not (Test-Path -LiteralPath $pendingPath) } | ConvertTo-Json -Compress -Depth 4",
+    ].join("\n"))
+    const result = spawnSync(powershell, scriptArgs(file), { encoding: "utf8", timeout: 30000 })
+    assert.equal(result.status, 0, result.stderr)
+    const output = JSON.parse(result.stdout)
+    assert.equal(output.message, "A change is already waiting for Keep")
+    assert.equal(output.status, "ok")
+    assert.deepEqual(output.pending, { token: "T-A", id: "M", label: "First", deadline: 1234,
+        revert: ["check", "rotate", "M", "0"], watcherPid: 11, watcherStart: 22 })
+    assert.equal(output.other, true, "a claim with another token takes nothing")
+    assert.equal(output.stayed, true)
+    assert.equal(output.claimed, "T-A")
+    assert.equal(output.gone, true)
+    assertNoLeftovers()
+})
+
+test("a change is recorded once, after its timer starts, with the timer's process", { skip }, () => {
+    clearPending()
+    // A stand-in timer that only sleeps, so nothing reverts
+    const file = scriptWith("start-pending", [...fileFunctions, "Start-Pending"], [
+        "$keepMilliseconds = 15000",
+        "$powershell = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+        "function Start-Watch([string] $Token) {",
+        "    Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 3') -WindowStyle Hidden -PassThru",
+        "}",
+        "$monitor = [pscustomobject]@{ Id = 'M' }",
+        "$before = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()",
+        "$token = Start-Pending $monitor 'Label' @('check', 'rotate', 'M', '0')",
+        "$read = Read-PendingFile $pendingPath",
+        "$process = Get-Process -Id $read.Pending.watcherPid",
+        "$message = ''",
+        "try { $null = Start-Pending $monitor 'Again' @('check', 'rotate', 'M', '90') } catch { $message = $_.Exception.Message }",
+        "[ordered]@{ token = $token; status = $read.Status; fileToken = $read.Pending.token; label = $read.Pending.label",
+        "    startMatches = $process.StartTime.ToFileTimeUtc() -eq $read.Pending.watcherStart",
+        "    deadlineOk = $read.Pending.deadline -ge $before + 15000; message = $message } | ConvertTo-Json -Compress",
+    ].join("\n"))
+    const result = spawnSync(powershell, scriptArgs(file), { encoding: "utf8", timeout: 30000 })
+    clearPending()
+    assert.equal(result.status, 0, result.stderr)
+    const output = JSON.parse(result.stdout)
+    assert.equal(output.status, "ok")
+    assert.equal(output.fileToken, output.token)
+    assert.equal(output.label, "Label")
+    assert.equal(output.startMatches, true)
+    assert.equal(output.deadlineOk, true)
+    assert.equal(output.message, "A change is already waiting for Keep")
+    assertNoLeftovers()
+})
+
+test("of two changes recorded at the same moment, exactly one is written", { skip }, async () => {
+    clearPending()
+    const at = Date.now() + 2500
+    const writers = ["T-X", "T-Y"].map(token => scriptWith(`write-${token}`, fileFunctions, [
+        `$pending = [ordered]@{ token = '${token}'; id = 'M'; label = '${token}'; deadline = [long]1; revert = @('check', 'rotate', 'M', '0')`,
+        "    watcherPid = 1; watcherStart = [long]1 }",
+        `Wait-Until ${at}`,
+        "try { Write-Pending $pending; 'won' } catch { 'lost: ' + $_.Exception.Message }",
+    ].join("\n")))
+    const results = await Promise.all(writers.map(file => start(scriptArgs(file))))
+    const outputs = results.map(result => result.stdout.trim())
+    assert.deepEqual(outputs.filter(output => output === "won").length, 1, outputs.join(" | "))
+    assert.ok(outputs.includes("lost: A change is already waiting for Keep"), outputs.join(" | "))
+    const winner = outputs[0] === "won" ? "T-X" : "T-Y"
+    assert.equal(JSON.parse(fs.readFileSync(pendingFile, "utf8")).token, winner)
+    clearPending()
+    assertNoLeftovers()
+})
+
+test("a reader never sees the pending file missing or half written once it's there", { skip }, async () => {
+    clearPending()
+    const at = Date.now() + 2500
+    // The reader reads as fast as it can for 3 seconds and notes each change of what it saw
+    const reader = scriptWith("reader", fileFunctions, [
+        `Wait-Until ${at - 500}`,
+        "$seen = [Collections.Generic.List[string]]::new()",
+        `while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt ${at + 2500}) {`,
+        "    $status = (Read-PendingFile $pendingPath).Status",
+        "    if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $status) { $seen.Add($status) }",
+        "}",
+        "$seen -join ','",
+    ].join("\n"))
+    const writer = scriptWith("writer", fileFunctions, [
+        "$pending = [ordered]@{ token = 'T-RW'; id = 'M'; label = 'Reader'; deadline = [long]1; revert = @('check', 'rotate', 'M', '0')",
+        "    watcherPid = 1; watcherStart = [long]1 }",
+        `Wait-Until ${at}`,
+        "Write-Pending $pending",
+    ].join("\n"))
+    const [read, written] = await Promise.all([start(scriptArgs(reader)), start(scriptArgs(writer))])
+    assert.equal(written.status, 0, written.stderr)
+    assert.equal(read.status, 0, read.stderr)
+    assert.equal(read.stdout.trim(), "none,ok")
+    clearPending()
+    assertNoLeftovers()
+})
+
+test("log lines written by several processes at once are all kept", { skip }, async () => {
+    const log = path.join(testFolder, "concurrent.log")
+    fs.rmSync(log, { force: true })
+    const at = Date.now() + 2500
+    const writers = ["A", "B", "C", "D"].map(tag => scriptWith(`log-${tag}`, ["Write-Log"], [
+        `Wait-Until ${at}`,
+        `for ($i = 0; $i -lt 10; $i++) { Write-Log 'line ${tag}' }`,
+    ].join("\n"), { log }))
+    const results = await Promise.all(writers.map(file => start(scriptArgs(file))))
+    for (const result of results)
+        assert.equal(result.status, 0, result.stderr)
+    const lines = fs.readFileSync(log, "utf8").split("\n").filter(line => line !== "")
+    assert.equal(lines.length, 40)
+    for (const tag of ["A", "B", "C", "D"])
+        assert.equal(lines.filter(line => line.endsWith(`line ${tag}`)).length, 10, tag)
+    fs.rmSync(log, { force: true })
+})
+
+test("the timer waits for its file to be written after it starts", { skip }, async () => {
+    clearPending()
+    const id = list().monitors.find(entry => entry.active).id
+    fs.rmSync(logFile, { force: true })
+    const watcher = start([...helperArgs, "watch", "T-LATE"])
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    writePending({ id, token: "T-LATE", deadline: Date.now() + 1500 })
+    const result = await watcher
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(fs.existsSync(pendingFile), false)
+    assert.match(readLog(), /The timer put back/)
+    assert.doesNotMatch(readLog(), /couldn't/i)
+})
+
+test("a timer whose file never appears exits after about 10 seconds", { skip }, async () => {
+    clearPending()
+    fs.rmSync(logFile, { force: true })
+    const started = Date.now()
+    const result = await start([...helperArgs, "watch", "T-NEVER"])
+    const elapsed = Date.now() - started
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(elapsed >= 9500 && elapsed < 16000, `exited after ${elapsed} ms`)
+    assert.equal(readLog(), "")
+})
+
+test("the timer puts a change back 15 seconds after reading it, even with a far deadline", { skip }, async () => {
+    // A deadline an hour ahead stands in for the clock having been set back
+    const id = list().monitors.find(entry => entry.active).id
+    fs.rmSync(logFile, { force: true })
+    writePending({ id, token: "T-CLOCK", deadline: Date.now() + 3600000 })
+    const started = Date.now()
+    const result = await start([...helperArgs, "watch", "T-CLOCK"])
+    const elapsed = Date.now() - started
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(elapsed >= 14500 && elapsed < 22000, `put back after ${elapsed} ms`)
+    assert.equal(fs.existsSync(pendingFile), false)
+    assert.match(readLog(), /The timer put back/)
+})
+
+test("list puts back a change 2 seconds past its deadline whose recorded timer is gone", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    fs.rmSync(logFile, { force: true })
+    writePending({ id, deadline: Date.now() - 3000, watcherPid: 999999, watcherStart: 0 })
+    const result = run("list")
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).pending, null)
+    assert.equal(fs.existsSync(pendingFile), false)
+    assert.match(readLog(), /Put back a stale pending change/)
+})
+
+test("a change with no timer recorded stays pending until 30 seconds past its deadline", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    const deadline = Date.now() - 3000
+    writePending({ id, deadline })
+    const result = run("list")
+    const present = fs.existsSync(pendingFile)
+    clearPending()
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout).pending, { id, label: "Test", deadline })
+    assert.equal(present, true)
+})
+
+test("a stale revert that fails for a monitor that's gone only logs", { skip }, () => {
+    fs.rmSync(logFile, { force: true })
+    writePending({ id: "NOT-A-MONITOR", deadline: Date.now() - 40000, watcherPid: 999999, watcherStart: 0 })
+    const result = run("list")
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).pending, null)
+    assert.equal(fs.existsSync(pendingFile), false)
+    const log = readLog()
+    assert.match(log, /Couldn't put back the pending change/)
+    assert.match(log, /isn't connected and on, so the saved configuration wasn't restored/)
+    assert.doesNotMatch(log, /Returned every display/)
+})
+
+test("revert and check keep report a pending file another program holds", { skip }, async () => {
+    const id = list().monitors.find(entry => entry.active).id
+    writePending({ id, token: "T-HELD" })
+    const locker = start(["-NoProfile", "-NonInteractive", "-Command",
+        `$s = [IO.File]::Open('${pendingFile}', 'Open', 'Read', 'None'); Start-Sleep -Milliseconds 7000; $s.Close()`])
+    // Wait until the file can't be opened
+    const until = Date.now() + 10000
+    while (Date.now() < until) {
+        try { fs.readFileSync(pendingFile) } catch { break }
+        await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    const results = [run("revert", id), run("check", "keep", id)]
+    await locker
+    const present = fs.existsSync(pendingFile)
+    clearPending()
+    for (const result of results) {
+        assert.equal(result.status, 1)
+        assert.equal(logic.errorText(result.stderr, ""), "Another program has the display settings file open; try again")
+    }
+    assert.equal(present, true, "nothing took the change")
 })
 
 test("watch exits without acting when the file holds another token", { skip }, () => {
