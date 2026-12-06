@@ -6,15 +6,19 @@
     list           Prints the layout and every connected monitor as one line of JSON; an active monitor also has its mode, rotation, HDR state, the modes it offers and its native resolution.
     check LAYOUT   Asks Windows whether LAYOUT would work, without switching, then prints the state as list does.
     set LAYOUT     Switches to LAYOUT, then prints the new state as list does.
-    mode ID WxH@RATE       Sets a monitor's resolution and refresh rate until keep or revert.
-    rotate ID DEGREES      Turns a monitor to 0, 90, 180 or 270 degrees until keep or revert.
-    keep ID                Saves every display's current resolution, refresh rate, orientation and position into Windows' display configuration database, as Settings does; ID must be an active monitor.
-    revert ID              Puts back the monitor's saved resolution, refresh rate and orientation.
+    mode ID WxH@RATE [LABEL]   Sets a monitor's resolution and refresh rate, and starts a 15-second timer that puts the old ones back unless keep ends it. LABEL is the text list reports for the change.
+    rotate ID DEGREES [LABEL]  Turns a monitor to 0, 90, 180 or 270 degrees, with the same timer.
+    keep ID                Saves the pending change: the monitor's current resolution, refresh rate and orientation, exactly as they are.
+    revert ID              Puts back what the monitor had before the pending change.
+    watch TOKEN            The timer mode and rotate start; not for direct use.
     restore                Returns every display to the configuration Windows has saved; takes no monitor id.
     hdr ID on|off          Turns HDR on or off on a monitor that supports it.
     main ID                Makes the monitor the main display. If a step fails, every display's position is put back.
     check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything;
                            check main asks SetDisplayConfig whether the whole moved layout would work.
+
+    -PendingFile PATH      The pending change's file, by default in %LOCALAPPDATA%\YASB; the tests pass one of their own.
+                           list reports the pending change as pending: null or { id, label, deadline }, the deadline in Unix milliseconds.
 
     LAYOUT is extend, clone, only:ID, only:main or custom:ID,ID,... (those monitors, extended). On failure the
     script writes {"error": "..."} to the error output and exits with 1. Needs no admin rights. Runs in Windows
@@ -23,7 +27,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('list', 'check', 'set', 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main')][string] $Command,
+    [ValidateSet('list', 'check', 'set', 'mode', 'rotate', 'keep', 'revert', 'hdr', 'main', 'restore', 'watch')]
+    [string] $Command,
+    # The pending change's file; tests pass one of their own
+    [string] $PendingFile = '',
     [Parameter(Position = 1, ValueFromRemainingArguments)][string[]] $Rest = @()
 )
 
@@ -32,6 +39,89 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 # The commands that change one monitor's settings; check followed by one of them only asks Windows
 $changes = 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main'
+$pendingPath = if ($PendingFile -ne '') { $PendingFile } else { Join-Path $env:LOCALAPPDATA 'YASB\avodahrwx.displays.pending.json' }
+# Milliseconds a change waits for Keep, and how long past its deadline a file is still taken as pending
+$keepMilliseconds = 15000
+$staleMilliseconds = 30000
+
+function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+
+# The pending change ({ token, id, label, deadline, revert }), or $null when there is none or the file is unreadable
+function Read-Pending {
+    if (-not (Test-Path -LiteralPath $pendingPath)) { return $null }
+    try { $pending = [IO.File]::ReadAllText($pendingPath) | ConvertFrom-Json } catch { return $null }
+    if ($null -eq $pending -or @($pending.PSObject.Properties.Name) -notcontains 'token') { return $null }
+    $pending
+}
+
+function Write-Pending($Pending) {
+    $folder = Split-Path -Parent $pendingPath
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+    [IO.File]::WriteAllText($pendingPath, ($Pending | ConvertTo-Json -Compress -Depth 4), [Text.UTF8Encoding]::new($false))
+}
+
+# Deletes the pending file when it still holds this token
+function Remove-Pending([string] $Token) {
+    $pending = Read-Pending
+    if ($null -ne $pending -and $pending.token -eq $Token) { Remove-Item -LiteralPath $pendingPath -Force -ErrorAction SilentlyContinue }
+}
+
+# Starts the safety timer as its own hidden process, which outlives this helper and YASB
+function Start-Watch([string] $Token) {
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-File', ('"' + $PSCommandPath + '"'), 'watch', $Token)
+    if ($PendingFile -ne '') { $arguments += @('-PendingFile', ('"' + $PendingFile + '"')) }
+    Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Hidden | Out-Null
+}
+
+# Records a change before it's applied, and starts its timer: YASB may stop this helper as soon as the screens change
+function Start-Pending($Monitor, [string] $Label, [string[]] $Revert) {
+    $token = [Guid]::NewGuid().ToString('N')
+    Write-Pending ([ordered]@{ token = $token; id = $Monitor.Id; label = $Label; deadline = (Get-Now) + $keepMilliseconds
+        revert = $Revert })
+    Start-Watch $token
+    $token
+}
+
+# Refuses a new change while one waits for Keep
+function Assert-NothingPending {
+    $pending = Read-Pending
+    if ($null -ne $pending -and [long]$pending.deadline + $staleMilliseconds -gt (Get-Now)) {
+        throw 'A change is already waiting for Keep'
+    }
+}
+
+# The pending change for this monitor, or an error
+function Get-PendingFor($Monitor) {
+    $pending = Read-Pending
+    if ($null -eq $pending -or $pending.id -ne $Monitor.Id) { throw "No change is waiting for Keep on $($Monitor.Name)" }
+    $pending
+}
+
+# Applies a pending change's revert (a mode or rotate, unsaved); a check revert only asks Windows, for the tests
+function Invoke-Revert($Pending) {
+    $revert = @($Pending.revert)
+    if ($revert[0] -eq 'check') {
+        Invoke-Change $revert[1] @($revert | Select-Object -Skip 2) $true $false
+    }
+    else {
+        Invoke-Change $revert[0] @($revert | Select-Object -Skip 1) $false $false
+    }
+}
+
+# The safety timer: waits for the deadline, then puts the change back unless Keep or Revert ended it
+function Invoke-Watch([string] $Token) {
+    while ($true) {
+        $pending = Read-Pending
+        if ($null -eq $pending -or $pending.token -ne $Token) { return }
+        $left = [long]$pending.deadline - (Get-Now)
+        if ($left -le 0) { break }
+        Start-Sleep -Milliseconds ([int][math]::Min($left, 1000))
+    }
+    Remove-Pending $Token
+    Invoke-Revert $pending
+}
 
 $displayConfig = @'
 using System;
@@ -458,16 +548,6 @@ public static class DisplayConfig
         return SetDisplayConfig(count, paths, 0, null, flags);
     }
 
-    // Applies (or, with validate, only checks) the configuration as queried, with every mode as it is, and with apply
-    // saves it into Windows' display configuration database, as Settings does. 0 means it worked; otherwise an
-    // ERROR_ code
-    public static int SaveConfig(Config config, bool validate)
-    {
-        uint flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES
-            | (validate ? SDC_VALIDATE : (SDC_APPLY | SDC_SAVE_TO_DATABASE));
-        return SetDisplayConfig((uint)config.Paths.Length, config.Paths, (uint)config.Modes.Length, config.Modes, flags);
-    }
-
     // Returns to the configuration Windows has saved (or, with validate, only checks that it could). 0 means it
     // worked; otherwise an ERROR_ code
     public static int Restore(bool validate)
@@ -660,6 +740,15 @@ function Get-State {
                 }
                 $entry
             })
+        pending  = $(
+            $found = Read-Pending
+            if ($null -eq $found) { $null }
+            elseif ([long]$found.deadline + $staleMilliseconds -lt (Get-Now)) {
+                # Its timer never ran (a sign-out, say); Windows has its saved settings back by now
+                Remove-Item -LiteralPath $pendingPath -Force -ErrorAction SilentlyContinue
+                $null
+            }
+            else { [ordered]@{ id = $found.id; label = $found.label; deadline = [long]$found.deadline } })
     }
 }
 
@@ -747,36 +836,57 @@ function Send-Mode([string] $Gdi, $Mode, [uint32] $Flags, [string] $What) {
     if ($result -ne 0) { throw "Windows couldn't set $What (code $result)" }
 }
 
-# Resolution and refresh rate, until keep saves them or revert puts the saved ones back
-function Set-Mode($Monitor, [string] $Value, [bool] $Validate) {
+# Resolution and refresh rate, until keep saves them or revert or the timer puts the old ones back. Track is false
+# when the change is itself a revert
+function Set-Mode($Monitor, [string] $Value, [string] $Label, [bool] $Validate, [bool] $Track) {
     if ($Value -notmatch '^(\d+)x(\d+)@(\d+)$') { throw "mode needs WIDTHxHEIGHT@RATE, such as 2560x1440@144, not '$Value'" }
     $width = [int]$Matches[1]
     $height = [int]$Matches[2]
     $rate = [int]$Matches[3]
-    $entry = @((Read-Display $Monitor).modes | Where-Object { $_.width -eq $width -and $_.height -eq $height }) |
-        Select-Object -First 1
+    $display = Read-Display $Monitor
+    $entry = @($display.modes | Where-Object { $_.width -eq $width -and $_.height -eq $height }) | Select-Object -First 1
     if ($null -eq $entry) { throw "$($Monitor.Name) has no ${width}x$height mode" }
     if ($entry.rates -notcontains $rate) { throw "$($Monitor.Name) has no $rate Hz at ${width}x$height" }
+    if ($Track) { Assert-NothingPending }
     $current = [DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS)
     $mode = [DisplayConfig]::Sized($current, [uint32]$width, [uint32]$height, [uint32]$rate)
-    Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) "${width}x$height at $rate Hz on $($Monitor.Name)"
+    $what = "${width}x$height at $rate Hz on $($Monitor.Name)"
+    if ($Validate -or -not $Track) {
+        Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) $what
+        return
+    }
+    if ($Label -eq '') { $Label = "${width}x$height at $rate Hz" }
+    $back = @('mode', $Monitor.Id, ('{0}x{1}@{2}' -f $display.mode.width, $display.mode.height, $display.mode.rate))
+    $token = Start-Pending $Monitor $Label $back
+    try { Send-Mode $Monitor.Gdi $mode 0 $what }
+    catch { Remove-Pending $token; throw }
 }
 
-# Orientation, until keep or revert
-function Set-Rotation($Monitor, [string] $Value, [bool] $Validate) {
+# Orientation, until keep or revert or the timer puts the old one back
+function Set-Rotation($Monitor, [string] $Value, [string] $Label, [bool] $Validate, [bool] $Track) {
     $orientations = @{ '0' = 0; '90' = 1; '180' = 2; '270' = 3 }
     if (-not $orientations.ContainsKey($Value)) { throw "rotate needs 0, 90, 180 or 270, not '$Value'" }
+    if ($Track) { Assert-NothingPending }
     $current = [DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS)
     $mode = [DisplayConfig]::Rotated($current, [uint32]$orientations[$Value])
-    Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) "a rotation of $Value degrees on $($Monitor.Name)"
+    $what = "a rotation of $Value degrees on $($Monitor.Name)"
+    if ($Validate -or -not $Track) {
+        Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) $what
+        return
+    }
+    if ($Label -eq '') { $Label = "Rotation $Value" }
+    $back = @('rotate', $Monitor.Id, [string]([int]$current.displayOrientation * 90))
+    $token = Start-Pending $Monitor $Label $back
+    try { Send-Mode $Monitor.Gdi $mode 0 $what }
+    catch { Remove-Pending $token; throw }
 }
 
-# Saves every display's current mode and position together into Windows' display configuration database, as Settings
-# does. The monitor is only checked to be on
+# Saves the monitor's mode exactly as it is now, and ends its pending change
 function Save-Settings($Monitor, [bool] $Validate) {
-    $config = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
-    $result = [DisplayConfig]::SaveConfig($config, $Validate)
-    if ($result -ne 0) { throw "Windows couldn't save the display settings (code $result)" }
+    $pending = Get-PendingFor $Monitor
+    $mode = [DisplayConfig]::Whole([DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS))
+    Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate ([DisplayConfig]::CDS_UPDATEREGISTRY)) "the settings of $($Monitor.Name)"
+    if (-not $Validate) { Remove-Pending $pending.token }
 }
 
 # Returns every display to the configuration Windows has saved
@@ -785,10 +895,17 @@ function Restore-Saved([bool] $Validate) {
     if ($result -ne 0) { throw "Windows couldn't put back the saved display settings (code $result)" }
 }
 
-# Puts back the monitor's saved resolution, rate and orientation
+# Puts back what the monitor had before its pending change, unsaved, and ends the pending change
 function Restore-Settings($Monitor, [bool] $Validate) {
-    $mode = [DisplayConfig]::Whole([DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_REGISTRY_SETTINGS))
-    Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) "the saved settings of $($Monitor.Name)"
+    $pending = Get-PendingFor $Monitor
+    if ($Validate) {
+        $revert = @($pending.revert)
+        if ($revert[0] -eq 'check') { $revert = @($revert | Select-Object -Skip 1) }
+        Invoke-Change $revert[0] @($revert | Select-Object -Skip 1) $true $false
+        return
+    }
+    Remove-Pending $pending.token
+    Invoke-Revert $pending
 }
 
 function Set-Hdr($Monitor, [string] $Value, [bool] $Validate) {
@@ -856,15 +973,16 @@ function Set-Main($Monitor, [bool] $Validate) {
 }
 
 # One of the commands in $changes, on the monitor its first argument names
-function Invoke-Change([string] $Name, [string[]] $Arguments, [bool] $Validate) {
+function Invoke-Change([string] $Name, [string[]] $Arguments, [bool] $Validate, [bool] $Track = $true) {
     if ($null -eq $Arguments) { $Arguments = @() }
     if ($Name -eq 'restore') { Restore-Saved $Validate; return }
     if ($Arguments.Count -lt 1 -or $Arguments[0] -eq '') { throw "$Name needs a monitor id" }
     $monitor = Find-Active $Arguments[0]
     $value = if ($Arguments.Count -gt 1) { $Arguments[1] } else { '' }
+    $label = if ($Arguments.Count -gt 2) { $Arguments[2] } else { '' }
     switch ($Name) {
-        'mode' { Set-Mode $monitor $value $Validate }
-        'rotate' { Set-Rotation $monitor $value $Validate }
+        'mode' { Set-Mode $monitor $value $label $Validate $Track }
+        'rotate' { Set-Rotation $monitor $value $label $Validate $Track }
         'keep' { Save-Settings $monitor $Validate }
         'revert' { Restore-Settings $monitor $Validate }
         'hdr' { Set-Hdr $monitor $value $Validate }
@@ -882,6 +1000,11 @@ function Get-Layout([string[]] $Arguments, [string] $Name) {
 try {
     Add-Type -TypeDefinition $displayConfig
     $arguments = @(if ($null -ne $Rest) { $Rest })
+    if ($Command -eq 'watch') {
+        if ($arguments.Count -lt 1) { throw 'watch needs a token' }
+        Invoke-Watch $arguments[0]
+        exit 0
+    }
     if ($Command -eq 'set') {
         Invoke-Layout (Get-Layout $arguments 'set') $false
     }

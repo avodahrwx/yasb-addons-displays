@@ -4,6 +4,8 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
+const fs = require("node:fs")
+const os = require("node:os")
 
 const logic = require(path.join(__dirname, "..", "displays-logic.js"))
 const script = path.join(__dirname, "..", "displays.ps1")
@@ -11,9 +13,21 @@ const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32"
     "powershell.exe")
 const skip = process.platform === "win32" ? false : "needs Windows"
 
+// A pending file of the tests' own, so no test ever touches the user's
+const pendingFile = path.join(os.tmpdir(), `displays-test-pending-${process.pid}.json`)
+
 function run(...args) {
-    return spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args],
-        { encoding: "utf8", timeout: 30000 })
+    return spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+        "-PendingFile", pendingFile, ...args], { encoding: "utf8", timeout: 30000 })
+}
+
+function writePending(fields) {
+    fs.writeFileSync(pendingFile, JSON.stringify({ token: "T-1", label: "Test", deadline: Date.now() + 15000,
+        revert: ["check", "rotate", fields.id, "0"], ...fields }))
+}
+
+function clearPending() {
+    fs.rmSync(pendingFile, { force: true })
 }
 
 function list() {
@@ -109,6 +123,7 @@ test("set and check need a layout", { skip }, () => {
 })
 
 test("check accepts every setting change on each active monitor and changes nothing", { skip }, () => {
+    clearPending()
     const before = list()
     for (const monitor of before.monitors.filter(entry => entry.active)) {
         const display = monitor.display
@@ -118,8 +133,6 @@ test("check accepts every setting change on each active monitor and changes noth
             ["mode", monitor.id, `${other.width}x${other.height}@${other.rates[0]}`],
             ["rotate", monitor.id, "90"],
             ["rotate", monitor.id, "0"],
-            ["keep", monitor.id],
-            ["revert", monitor.id],
             ["main", monitor.id],
         ]
         if (display.hdrSupported)
@@ -155,4 +168,80 @@ test("check refuses values a change doesn't take", { skip }, () => {
         assert.equal(result.status, 1, args.join(" "))
         assert.equal(logic.errorText(result.stderr, ""), message)
     }
+})
+
+test("list reports no pending change without a pending file", { skip }, () => {
+    clearPending()
+    const result = run("list")
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).pending, null)
+})
+
+test("list reports a pending change from the pending file", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    const deadline = Date.now() + 15000
+    writePending({ id, label: "3840 × 2160 at 120 Hz", deadline })
+    const result = run("list")
+    clearPending()
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout).pending, { id, label: "3840 × 2160 at 120 Hz", deadline })
+})
+
+test("list deletes a pending file long past its deadline without acting", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    writePending({ id, deadline: Date.now() - 60000 })
+    const result = run("list")
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).pending, null)
+    assert.equal(fs.existsSync(pendingFile), false)
+})
+
+test("check keep and check revert are refused with nothing pending", { skip }, () => {
+    clearPending()
+    const monitor = list().monitors.find(entry => entry.active)
+    for (const command of ["keep", "revert"]) {
+        const result = run("check", command, monitor.id)
+        assert.equal(result.status, 1, command)
+        assert.equal(logic.errorText(result.stderr, ""), `No change is waiting for Keep on ${monitor.name}`)
+    }
+})
+
+test("check keep and check revert are accepted for the pending monitor", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    writePending({ id })
+    for (const command of ["keep", "revert"]) {
+        const result = run("check", command, id)
+        assert.equal(result.status, 0, `${command}: ${result.stderr}`)
+    }
+    assert.equal(fs.existsSync(pendingFile), true, "a check leaves the pending file alone")
+    clearPending()
+})
+
+test("check mode is refused while a change is pending", { skip }, () => {
+    const monitor = list().monitors.find(entry => entry.active)
+    const display = monitor.display
+    writePending({ id: monitor.id })
+    const result = run("check", "mode", monitor.id, `${display.width}x${display.height}@${display.rate}`)
+    clearPending()
+    assert.equal(result.status, 1)
+    assert.equal(logic.errorText(result.stderr, ""), "A change is already waiting for Keep")
+})
+
+test("watch runs the revert at the deadline and deletes the file", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    writePending({ id, token: "T-2", deadline: Date.now() + 1500 })
+    const started = Date.now()
+    const result = run("watch", "T-2")
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(Date.now() - started >= 1400, "watch waited for the deadline")
+    assert.equal(fs.existsSync(pendingFile), false)
+})
+
+test("watch exits without acting when the file holds another token", { skip }, () => {
+    const id = list().monitors.find(entry => entry.active).id
+    writePending({ id, token: "T-3", deadline: Date.now() + 500 })
+    const result = run("watch", "T-OTHER")
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(fs.existsSync(pendingFile), true)
+    clearPending()
 })
