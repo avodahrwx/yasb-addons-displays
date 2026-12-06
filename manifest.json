@@ -3,6 +3,6 @@
   "type": "widget",
   "title": "Displays: layouts, brightness and contrast",
   "description": "Switch between Extended, Mirrored and one monitor alone from the bar, set each monitor's brightness and contrast, and swap two layouts with a right click",
-  "version": 1,
+  "version": 2,
   "released": "2026-12-05"
 }

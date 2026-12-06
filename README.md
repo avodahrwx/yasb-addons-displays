@@ -1,6 +1,6 @@
 # Displays
 
-A YASB 3 widget for your monitors. Its icon shows the display layout in use. A left click opens a popup where you switch between Extended, Mirrored and one monitor alone, as Win+P does, and set each monitor's brightness and contrast. A right click swaps between two layouts you pick, such as your everyday Extended layout and one monitor for gaming.
+A YASB 3 widget for your monitors. Its icon shows the display layout in use. A left click opens a popup where you switch between Extended, Mirrored and one monitor alone, as Win+P does, and set each monitor's brightness, contrast, resolution, refresh rate, HDR and orientation. A right click swaps between two layouts you pick, such as your everyday Extended layout and one monitor for gaming.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ bars:
 
 - **Left click** opens the popup.
   - **Layout** has a tile for Extended, Mirrored, and each monitor alone. The lit tile is the layout in use. Click a tile to switch.
-  - **Monitors** has a card for each connected monitor, with brightness and contrast sliders when the monitor supports them. With three or more monitors, each card also has a switch, so you can turn on any combination of monitors.
+  - **Monitors** has a card for each connected monitor, with brightness and contrast sliders when the monitor supports them, and its Display settings (see below). With three or more monitors, each card also has a switch, so you can turn on any combination of monitors.
 - **Right click** swaps between two layouts. In the popup, a small swap mark shows which two. The tooltip says where the next right click goes. If the layout in use is neither of the two, the right click goes to the first one.
 - **Enter** or **Space** opens and closes the popup when the widget has keyboard focus.
 
@@ -42,6 +42,22 @@ With a single monitor there are no layout tiles and the right click does nothing
 With [Prefs](https://github.com/avodahrwx/yasb-addons-prefs) on your bar, its panel lists two Displays settings: **Right click switches between** and **and**. Each offers Extended, Mirrored, Main display only, and each connected monitor alone. **Main display only** follows whichever monitor is the main display.
 
 Without Prefs, the right click swaps between Extended and the main display alone. If a monitor you picked isn't connected, the right click uses that pair too, and the tooltip says so.
+
+## Display settings
+
+Each monitor that's on has a **Display settings** section in its card. Click its title to open it; the popup remembers which are open until YASB restarts.
+
+- **Resolution** lists the monitor's resolutions, largest first. The monitor's own is marked recommended.
+- **Refresh rate** lists the rates the monitor offers at its resolution. A new resolution keeps your rate when it offers it, and otherwise takes the highest.
+- **HDR** turns HDR on or off. It shows only on monitors that support HDR.
+- **Orientation** turns the monitor to portrait or back.
+- **Make main display** shows on every monitor that isn't the main display.
+
+After a change to the resolution, refresh rate or orientation, the card asks **Keep these display settings?** Click **Keep** to save the change. Click **Revert**, or wait 15 seconds, to put the monitor back to the resolution, refresh rate and orientation it had before the change. A change that fails or times out is put back the same way. If the change closed the popup, it opens again on your main display. HDR and the main display change at once.
+
+While a change is running or waiting for Keep, the other controls, the layout tiles and the right click are disabled, and the popup stays open when it loses focus. Esc closes the popup, but the countdown keeps going and the change reverts at 0.
+
+In Mirrored, the monitors share one picture, so a resolution or refresh rate change on one card changes them all.
 
 ## What happens when you switch
 
@@ -55,7 +71,7 @@ Without Prefs, the right click swaps between Extended and the main display alone
 
 ## How it works
 
-`displays.ps1` reads and switches the layout through Windows' display configuration API, the one Win+P and Settings use. The widget runs it with Windows PowerShell, with `-ExecutionPolicy Bypass` for that one run, when YASB starts, when screens change, when the popup opens, and when you switch. It makes no network calls and needs no admin rights. Brightness and contrast come from YASB itself, and the script reports each monitor's Windows display handle so the popup can put each monitor's sliders on its own card.
+`displays.ps1` reads and switches the layout through Windows' display configuration API, the one Win+P and Settings use. It also changes a monitor's resolution, refresh rate and orientation through Windows' display settings call, and HDR through the display configuration API. A resolution, refresh rate or orientation change isn't saved until you keep it, so if YASB closes while it waits, Windows goes back to your saved settings the next time you sign in. The widget runs it with Windows PowerShell, with `-ExecutionPolicy Bypass` for that one run, when YASB starts, when screens change, when the popup opens, and when you switch. It makes no network calls and needs no admin rights. Brightness and contrast come from YASB itself, and the script reports each monitor's Windows display handle so the popup can put each monitor's sliders on its own card.
 
 Each monitor is known by the maker and model code in its EDID and by its serial number, so a pick in Prefs survives moving the monitor to another port. A monitor that reports no serial number is known by its maker, model code and an id from the port it's connected to.
 
