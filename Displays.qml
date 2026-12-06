@@ -23,6 +23,8 @@ Item {
         property string swap
         property string brightness
         property string contrast
+        property string chevronClosed
+        property string chevronOpen
     }
 
     // Every option a user may change, with its default. Colors and fonts come from the theme
@@ -34,19 +36,24 @@ Item {
         // Keys that open the popup, such as "alt+shift+d"; "" for none
         property string hotkey: ""
         property color textColor: theme.colors.text
+        // The bar icon's color while an error shows
+        property color warningColor: theme.colors.warning
         property font iconFont
         iconFont.family: theme.bar.iconFont.family
         iconFont.weight: theme.bar.iconFont.weight
         iconFont.variableAxes: theme.bar.iconFont.variableAxes
         property int iconSize: theme.bar.iconFont.pixelSize
+        // The bar's layout icons are drawn (LayoutIcon.qml) while these four are ""; set a glyph to use it instead
         readonly property Icons icons: Icons {
-            extend: "\uee4d"
-            clone: "\uebc6"
-            single: "\ue7f4"
-            unknown: "\ue7fb"
+            extend: ""
+            clone: ""
+            single: ""
+            unknown: ""
             swap: "\ue8ab"
             brightness: "\ue706"
             contrast: "\ue793"
+            chevronClosed: "\ue76c"
+            chevronOpen: "\ue70d"
         }
         property int popupWidth: 360
         property color popupColor: theme.popup.background
@@ -110,6 +117,8 @@ Item {
     readonly property string currentLayout: Logic.current(displayState)
     readonly property var swapPair: Logic.swapPair(displayState, userSettings.swapFirst, userSettings.swapSecond)
     readonly property var swap: Logic.swapTarget(displayState, userSettings.swapFirst, userSettings.swapSecond)
+    readonly property string glyph: Logic.iconFor(displayState, settings.icons, DisplaysState.error)
+    readonly property color iconColor: DisplaysState.error !== "" ? settings.warningColor : settings.textColor
 
     // Next to the widget on the bar's side away from the screen edge, kept on the screen
     function placePopup() {
@@ -146,7 +155,8 @@ Item {
             DisplaysState.apply(swap.layout)
     }
 
-    implicitWidth: icon.implicitWidth
+    implicitWidth: glyph !== "" ? icon.implicitWidth : drawn.implicitWidth
+    // The icon font's line height either way, so the bar keeps its height whichever icon shows
     implicitHeight: icon.implicitHeight
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
@@ -189,13 +199,24 @@ Item {
         id: icon
 
         anchors.centerIn: parent
-        text: Logic.iconFor(root.displayState, root.settings.icons, DisplaysState.error)
+        visible: root.glyph !== ""
+        text: root.glyph
         textFormat: Text.PlainText
-        color: root.settings.textColor
+        color: root.iconColor
         font.family: root.settings.iconFont.family
         font.weight: root.settings.iconFont.weight
         font.variableAxes: root.settings.iconFont.variableAxes
         font.pixelSize: root.settings.iconSize
+    }
+
+    LayoutIcon {
+        id: drawn
+
+        anchors.centerIn: parent
+        visible: root.glyph === ""
+        shape: Logic.iconShape(root.displayState, DisplaysState.error)
+        color: root.iconColor
+        size: root.settings.iconSize
     }
 
     MouseArea {
