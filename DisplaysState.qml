@@ -12,6 +12,8 @@ QtObject {
 
     // The last state the helper read: { layout, monitors, pending }, or null before the first one
     property var state: null
+    // The helper's output that state was read from
+    property string stateText: ""
     // A short line for the popup after a run failed, "" after one that worked
     property string error: ""
     readonly property bool busy: runner.running
@@ -180,7 +182,13 @@ QtObject {
             const done = displays.job
             const parsed = Logic.parseState(runner.output)
             if (parsed.ok) {
-                displays.state = parsed.state
+                // Only a state that differs replaces the last one, so the reads each second while a change waits
+                // for Keep don't make every binding on the state (and the popup's cards) run again
+                const text = runner.output.trim()
+                if (text !== displays.stateText) {
+                    displays.stateText = text
+                    displays.state = parsed.state
+                }
                 if (done.keepError !== true)
                     displays.error = ""
                 // An HDR mode set can finish after the helper returns, so read once more

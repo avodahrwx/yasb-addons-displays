@@ -112,6 +112,17 @@ Item {
 
     readonly property var displayState: DisplaysState.state
     readonly property var monitors: Logic.monitorsOf(displayState)
+    // The monitor cards' model: their ids, replaced only when monitors come or go. Each card reads its monitor from
+    // the state by id, so a new read of the state (each second while a change waits for Keep) updates the cards in
+    // place instead of destroying and rebuilding them, with their sliders and drop-downs
+    property var cardIds: []
+    onMonitorsChanged: {
+        const ids = monitors.map(monitor => monitor.id)
+        if (ids.join("
+") !== cardIds.join("
+"))
+            cardIds = ids
+    }
     readonly property int activeCount: Logic.activeMonitors(displayState).length
     readonly property var tiles: Logic.tiles(displayState)
     readonly property string currentLayout: Logic.current(displayState)
@@ -535,12 +546,16 @@ Item {
                 }
 
                 Repeater {
-                    model: root.monitors
+                    model: root.cardIds
 
                     delegate: Rectangle {
                         id: card
 
-                        required property var modelData
+                        // The monitor's id, from cardIds
+                        required property string modelData
+                        // The monitor, from the latest state
+                        readonly property var monitor: Logic.find(root.displayState, modelData)
+                            ?? { id: modelData, name: "", active: false, hmonitor: 0 }
 
                         Layout.fillWidth: true
                         Layout.leftMargin: 12
@@ -551,7 +566,7 @@ Item {
                         color: root.settings.cardColor
                         border.width: 1
                         border.color: root.settings.cardBorderColor
-                        opacity: modelData.active ? 1 : 0.6
+                        opacity: monitor.active ? 1 : 0.6
 
                         ColumnLayout {
                             id: cardContent
@@ -571,7 +586,7 @@ Item {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: Logic.displayName(root.displayState, card.modelData)
+                                        text: Logic.displayName(root.displayState, card.monitor)
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         color: root.settings.popupTextColor
@@ -580,7 +595,7 @@ Item {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: Logic.subtitle(root.displayState, card.modelData)
+                                        text: Logic.subtitle(root.displayState, card.monitor)
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         color: root.settings.popupSecondaryTextColor
@@ -593,14 +608,14 @@ Item {
                                     id: monitorSwitch
 
                                     visible: root.monitors.length >= 3
-                                    checked: card.modelData.active
-                                    enabled: DisplaysState.canChange && !(card.modelData.active && root.activeCount <= 1)
-                                    Accessible.name: qsTr("Use %1").arg(card.modelData.name)
+                                    checked: card.monitor.active
+                                    enabled: DisplaysState.canChange && !(card.monitor.active && root.activeCount <= 1)
+                                    Accessible.name: qsTr("Use %1").arg(card.monitor.name)
                                     onToggled: {
-                                        DisplaysState.apply(Logic.customLayout(root.displayState, card.modelData.id,
+                                        DisplaysState.apply(Logic.customLayout(root.displayState, card.monitor.id,
                                             monitorSwitch.checked))
                                         // The state the helper reads back decides, not the click
-                                        monitorSwitch.checked = Qt.binding(() => card.modelData.active)
+                                        monitorSwitch.checked = Qt.binding(() => card.monitor.active)
                                     }
                                 }
                             }
@@ -620,7 +635,7 @@ Item {
 
                                     Layout.fillWidth: true
                                     Layout.topMargin: 4
-                                    visible: card.modelData.active && card.modelData.hmonitor !== 0 && monitor === card.modelData.hmonitor
+                                    visible: card.monitor.active && card.monitor.hmonitor !== 0 && monitor === card.monitor.hmonitor
                                     spacing: 0
 
                                     LevelRow {
@@ -646,10 +661,10 @@ Item {
 
                                 // From the state itself: the Repeater's modelData turns nested arrays into Qt
                                 // sequences that aren't JS arrays, so the mode and rate lists would read as empty
-                                readonly property var display: Logic.displayOf(root.displayState, card.modelData.id)
-                                readonly property var controls: Logic.controlsFor(card.modelData)
+                                readonly property var display: Logic.displayOf(root.displayState, card.monitor.id)
+                                readonly property var controls: Logic.controlsFor(card.monitor)
                                 readonly property bool waiting: DisplaysState.pending !== null
-                                    && DisplaysState.pending.id === card.modelData.id
+                                    && DisplaysState.pending.id === card.monitor.id
                                 readonly property var table: Logic.modeTable(display)
                                 readonly property int resolutionIndex: table.findIndex(entry =>
                                     entry.width === display?.width && entry.height === display?.height)
@@ -661,14 +676,14 @@ Item {
                                 visible: controls.settings && !waiting
                                 enabled: DisplaysState.canChange
                                 title: qsTr("Display settings")
-                                open: DisplaysState.openSections[card.modelData.id] === true
+                                open: DisplaysState.openSections[card.monitor.id] === true
                                 textColor: root.settings.popupTextColor
                                 hoverColor: root.settings.popupHoverColor
                                 font: root.settings.popupFont
                                 iconFont: root.settings.popupIconFont
                                 chevronClosed: root.settings.icons.chevronClosed
                                 chevronOpen: root.settings.icons.chevronOpen
-                                onToggled: DisplaysState.setSectionOpen(card.modelData.id, !open)
+                                onToggled: DisplaysState.setSectionOpen(card.monitor.id, !open)
 
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -687,13 +702,13 @@ Item {
                                         model: settingsSection.table
                                         textRole: "label"
                                         currentIndex: settingsSection.resolutionIndex
-                                        Accessible.name: qsTr("Resolution of %1").arg(card.modelData.name)
+                                        Accessible.name: qsTr("Resolution of %1").arg(card.monitor.name)
                                         onActivated: index => {
                                             const entry = settingsSection.table[index]
                                             const rate = Logic.rateFor(entry, settingsSection.display.rate)
                                             if (entry.width !== settingsSection.display.width
                                                     || entry.height !== settingsSection.display.height)
-                                                DisplaysState.setMode(card.modelData.id, entry.width, entry.height, rate,
+                                                DisplaysState.setMode(card.monitor.id, entry.width, entry.height, rate,
                                                     Logic.modeLabel(entry.width, entry.height, rate, entry.rates))
                                             // The state the helper reads back decides, not the click
                                             resolutionBox.currentIndex = Qt.binding(() => settingsSection.resolutionIndex)
@@ -717,12 +732,12 @@ Item {
                                         font: root.settings.popupFont
                                         model: settingsSection.rates.map(rate => Logic.rateLabel(rate, settingsSection.rates))
                                         currentIndex: settingsSection.rates.indexOf(settingsSection.display?.rate ?? 0)
-                                        Accessible.name: qsTr("Refresh rate of %1").arg(card.modelData.name)
+                                        Accessible.name: qsTr("Refresh rate of %1").arg(card.monitor.name)
                                         onActivated: index => {
                                             const rate = settingsSection.rates[index]
                                             const display = settingsSection.display
                                             if (rate !== display.rate)
-                                                DisplaysState.setMode(card.modelData.id, display.width, display.height, rate,
+                                                DisplaysState.setMode(card.monitor.id, display.width, display.height, rate,
                                                     Logic.modeLabel(display.width, display.height, rate, settingsSection.rates))
                                             rateBox.currentIndex = Qt.binding(() =>
                                                 settingsSection.rates.indexOf(settingsSection.display?.rate ?? 0))
@@ -744,9 +759,9 @@ Item {
                                         id: hdrSwitch
 
                                         checked: settingsSection.display?.hdrOn === true
-                                        Accessible.name: qsTr("HDR on %1").arg(card.modelData.name)
+                                        Accessible.name: qsTr("HDR on %1").arg(card.monitor.name)
                                         onToggled: {
-                                            DisplaysState.setHdr(card.modelData.id, hdrSwitch.checked, card.modelData.name)
+                                            DisplaysState.setHdr(card.monitor.id, hdrSwitch.checked, card.monitor.name)
                                             hdrSwitch.checked = Qt.binding(() => settingsSection.display?.hdrOn === true)
                                         }
                                     }
@@ -772,11 +787,11 @@ Item {
                                         textRole: "label"
                                         currentIndex: choices.findIndex(choice =>
                                             choice.value === (settingsSection.display?.rotation ?? 0))
-                                        Accessible.name: qsTr("Orientation of %1").arg(card.modelData.name)
+                                        Accessible.name: qsTr("Orientation of %1").arg(card.monitor.name)
                                         onActivated: index => {
                                             const choice = orientationBox.choices[index]
                                             if (choice.value !== settingsSection.display.rotation)
-                                                DisplaysState.setRotation(card.modelData.id, choice.value, choice.label)
+                                                DisplaysState.setRotation(card.monitor.id, choice.value, choice.label)
                                             orientationBox.currentIndex = Qt.binding(() => orientationBox.choices.findIndex(
                                                 entry => entry.value === (settingsSection.display?.rotation ?? 0)))
                                         }
@@ -788,7 +803,7 @@ Item {
                                     visible: settingsSection.controls.makeMain
                                     text: qsTr("Make main display")
                                     font: root.settings.popupFont
-                                    onClicked: DisplaysState.makeMain(card.modelData.id, card.modelData.name)
+                                    onClicked: DisplaysState.makeMain(card.monitor.id, card.monitor.name)
                                 }
                             }
 
