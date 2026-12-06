@@ -18,6 +18,10 @@ ColumnLayout {
     property string chevronClosed
     property string chevronOpen
     property int duration: 150
+    // A count shown in a pill at the header's right end, such as unsaved changes; 0 hides it
+    property int badge: 0
+    property color badgeColor
+    property color badgeTextColor
     default property alias content: body.data
 
     signal toggled()
@@ -33,7 +37,8 @@ ColumnLayout {
         color: headerArea.containsMouse || header.activeFocus ? section.hoverColor : "transparent"
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
-        Accessible.name: section.title
+        Accessible.name: section.badge > 0 ? qsTr("%1, %2 changed").arg(section.title).arg(section.badge)
+                                           : section.title
         Accessible.onPressAction: section.toggled()
         Keys.onReturnPressed: section.toggled()
         Keys.onSpacePressed: section.toggled()
@@ -61,6 +66,27 @@ ColumnLayout {
                 elide: Text.ElideRight
                 color: section.textColor
                 font: section.font
+            }
+
+            // Hidden at 0, and then a RowLayout gives it no room. The title fills and elides first
+            Rectangle {
+                visible: section.badge > 0
+                implicitHeight: 16
+                implicitWidth: Math.max(implicitHeight, badgeText.implicitWidth + 10)
+                radius: implicitHeight / 2
+                color: section.badgeColor
+
+                Text {
+                    id: badgeText
+
+                    anchors.centerIn: parent
+                    text: String(section.badge)
+                    textFormat: Text.PlainText
+                    color: section.badgeTextColor
+                    font.family: section.font.family
+                    font.pixelSize: 11
+                    font.weight: 600
+                }
             }
         }
 
