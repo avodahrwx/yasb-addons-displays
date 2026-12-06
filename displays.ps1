@@ -251,6 +251,12 @@ function Start-Pending($Monitor, [string] $Label, [string[]] $Revert) {
     $pending = [ordered]@{ token = $token; id = $Monitor.Id; label = $Label; deadline = (Get-Now) + $keepMilliseconds
         revert = $Revert; watcherPid = $watcher.Id; watcherStart = $watcherStart }
     Write-Pending $pending
+    # A timer that already quit (it gave up waiting, or failed to start) would leave the change with nothing to put
+    # it back: withdraw the file and apply nothing
+    if ($watcher.HasExited) {
+        $null = Claim-Pending $token
+        throw "The display change's safety timer didn't start, so nothing was changed"
+    }
     $token
 }
 
