@@ -129,6 +129,12 @@ function find(state, id) {
     return index >= 0 ? monitorsOf(state)[index] : null
 }
 
+// A monitor's display settings straight from the state, or null for a monitor that's gone, off or has none
+function displayOf(state, id) {
+    var monitor = find(state, id)
+    return monitor && isObject(monitor.display) ? monitor.display : null
+}
+
 // The main display, or the first monitor that's on when none is marked
 function mainMonitor(state) {
     var list = monitorsOf(state)
@@ -409,4 +415,4 @@ if (typeof module !== "undefined")
     module.exports = { KEEP_SECONDS, parseState, errorText, monitorsOf, activeMonitors, displayName, subtitle, current,
         tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
-        pendingState, iconShape, settingError }
+        pendingState, iconShape, settingError, displayOf }

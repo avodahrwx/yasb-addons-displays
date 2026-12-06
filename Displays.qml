@@ -638,7 +638,9 @@ Item {
                             DisplaysSection {
                                 id: settingsSection
 
-                                readonly property var display: card.modelData.display
+                                // From the state itself: the Repeater's modelData turns nested arrays into Qt
+                                // sequences that aren't JS arrays, so the mode and rate lists would read as empty
+                                readonly property var display: Logic.displayOf(root.displayState, card.modelData.id)
                                 readonly property var controls: Logic.controlsFor(card.modelData)
                                 readonly property bool waiting: DisplaysState.pending !== null
                                     && DisplaysState.pending.id === card.modelData.id

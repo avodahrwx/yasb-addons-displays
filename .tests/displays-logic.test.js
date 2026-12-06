@@ -287,3 +287,12 @@ test("iconFor gives an empty glyph when the icons are left to be drawn", () => {
 test("settingError names the change", () => {
     assert.equal(logic.settingError("2560 × 1440 at 144 Hz"), "Windows couldn't set 2560 × 1440 at 144 Hz")
 })
+
+test("displayOf finds a monitor's display settings in the state", () => {
+    const monitor = parsedDell({})
+    const state = { layout: "extend", monitors: [monitor, { ...lg, display: null }] }
+    assert.equal(logic.displayOf(state, dell.id), monitor.display)
+    assert.equal(logic.displayOf(state, lg.id), null)
+    assert.equal(logic.displayOf(state, "GONE-1"), null)
+    assert.equal(logic.displayOf(null, dell.id), null)
+})
