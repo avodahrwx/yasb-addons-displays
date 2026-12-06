@@ -347,6 +347,19 @@ Item {
         font: root.settings.popupFont
     }
 
+    // A drop-down of a Display settings section. Its list is a window of its own, so it can reach past the popup;
+    // it's raised above the popup each time it opens, as YASB's own popup windows can come back on top of it after
+    // being shown again
+    component SettingBox: ComboBox {
+        id: box
+
+        Layout.fillWidth: true
+        popup.popupType: Popup.Window
+        font: root.settings.popupFont
+        popup.onAboutToShow: box.popup.contentItem.Window.window?.raise()
+        popup.onOpened: Qt.callLater(() => box.popup.contentItem.Window.window?.raise())
+    }
+
     BackdropPopup {
         id: popup
 
@@ -693,12 +706,9 @@ Item {
                                         text: qsTr("Resolution")
                                     }
 
-                                    ComboBox {
+                                    SettingBox {
                                         id: resolutionBox
 
-                                        Layout.fillWidth: true
-                                        popup.popupType: Popup.Window
-                                        font: root.settings.popupFont
                                         model: settingsSection.table
                                         textRole: "label"
                                         currentIndex: settingsSection.resolutionIndex
@@ -724,12 +734,9 @@ Item {
                                         text: qsTr("Refresh rate")
                                     }
 
-                                    ComboBox {
+                                    SettingBox {
                                         id: rateBox
 
-                                        Layout.fillWidth: true
-                                        popup.popupType: Popup.Window
-                                        font: root.settings.popupFont
                                         model: settingsSection.rates.map(rate => Logic.rateLabel(rate, settingsSection.rates))
                                         currentIndex: settingsSection.rates.indexOf(settingsSection.display?.rate ?? 0)
                                         Accessible.name: qsTr("Refresh rate of %1").arg(card.monitor.name)
@@ -775,14 +782,11 @@ Item {
                                         text: qsTr("Orientation")
                                     }
 
-                                    ComboBox {
+                                    SettingBox {
                                         id: orientationBox
 
                                         readonly property var choices: Logic.orientations()
 
-                                        Layout.fillWidth: true
-                                        popup.popupType: Popup.Window
-                                        font: root.settings.popupFont
                                         model: choices
                                         textRole: "label"
                                         currentIndex: choices.findIndex(choice =>
