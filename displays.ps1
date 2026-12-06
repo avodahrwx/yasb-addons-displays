@@ -886,7 +886,9 @@ public static class DisplayConfig
 
     // Asks Windows whether the configuration would work with every source mode moved by (-dx, -dy), the way the
     // main display moves everything; nothing is applied. 0 means it would; otherwise an ERROR_ code
-    public static int ValidateMoved(Config config, int dx, int dy)
+    // Shifts every source by -dx,-dy, so the one that was at dx,dy sits at 0,0 and is the main display, and applies
+    // (and saves) or only validates exactly that: positions change, nothing else
+    public static int Moved(Config config, int dx, int dy, bool validate)
     {
         ModeInfo[] modes = (ModeInfo[])config.Modes.Clone();
         for (int i = 0; i < modes.Length; i++)
@@ -896,7 +898,7 @@ public static class DisplayConfig
             modes[i].positionX -= dx;
             modes[i].positionY -= dy;
         }
-        uint flags = SDC_VALIDATE | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+        uint flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | (validate ? SDC_VALIDATE : (SDC_APPLY | SDC_SAVE_TO_DATABASE));
         return SetDisplayConfig((uint)config.Paths.Length, config.Paths, (uint)modes.Length, modes, flags);
     }
 }
@@ -1272,61 +1274,21 @@ function Set-Hdr($Monitor, [string] $Value, [bool] $Validate) {
 # Makes the monitor the main display: it moves to 0,0 and every other display moves by the same amount, all saved and
 # applied together. A check asks SetDisplayConfig whether the whole moved layout would work and changes nothing. If a
 # real change fails part-way, every display's position is written back before the error is thrown
+# Makes the monitor the main display: every display moves by the same amount so it sits at 0,0, in one change that
+# Windows applies whole or not at all, and saves. Windows refuses the same change made one display at a time with
+# ChangeDisplaySettingsEx, as the main display can't leave 0,0 first
 function Set-Main($Monitor, [bool] $Validate) {
     Assert-NothingPending
-    $mainMode = [DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS)
-    if ($Validate) {
-        $config = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
-        $path = @($config.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $Monitor.TargetKey }) | Select-Object -First 1
-        if ($null -eq $path) { throw "$($Monitor.Name) is off" }
-        $index = $path.sourceInfo.modeInfoIdx
-        if ($index -ge $config.Modes.Count -or $config.Modes[$index].infoType -ne [DisplayConfig]::MODE_SOURCE) {
-            throw "Windows has no position for $($Monitor.Name)"
-        }
-        $source = $config.Modes[$index]
-        $result = [DisplayConfig]::ValidateMoved($config, $source.positionX, $source.positionY)
-        if ($result -ne 0) { throw "Windows wouldn't make $($Monitor.Name) the main display (code $result)" }
-        return
+    $config = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
+    $path = @($config.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $Monitor.TargetKey }) | Select-Object -First 1
+    if ($null -eq $path) { throw "$($Monitor.Name) is off" }
+    $index = $path.sourceInfo.modeInfoIdx
+    if ($index -ge $config.Modes.Count -or $config.Modes[$index].infoType -ne [DisplayConfig]::MODE_SOURCE) {
+        throw "Windows has no position for $($Monitor.Name)"
     }
-    # The new main display first: Windows refuses to move the current main display away from 0,0 while it's still
-    # the main display, so the new one has to take 0,0 and the main flag before the others move
-    $sources = @(@($Monitor.Gdi) + @(Read-Monitors | Where-Object { $_.Active -and $_.Gdi -ne '' -and $_.Gdi -ne $Monitor.Gdi } |
-        ForEach-Object { $_.Gdi } | Sort-Object -Unique))
-    # Every display's position now, so a failure can put them back
-    $originals = @{}
-    foreach ($gdi in $sources) { $originals[$gdi] = [DisplayConfig]::GetSettings($gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS) }
-    $pending = [DisplayConfig]::CDS_UPDATEREGISTRY -bor [DisplayConfig]::CDS_NORESET
-    try {
-        foreach ($gdi in $sources) {
-            $current = $originals[$gdi]
-            $mode = [DisplayConfig]::Moved($current, $current.positionX - $mainMode.positionX, $current.positionY - $mainMode.positionY)
-            $flags = $pending
-            if ($gdi -eq $Monitor.Gdi) { $flags = $flags -bor [DisplayConfig]::CDS_SET_PRIMARY }
-            $what = if ($gdi -eq $Monitor.Gdi) { "$($Monitor.Name) as the main display" } else { "the position of $gdi for $($Monitor.Name) as the main display" }
-            Send-Mode $gdi $mode $flags $what
-        }
-        $result = [DisplayConfig]::ApplyPending()
-        if ($result -ne 0) { throw "Windows couldn't make $($Monitor.Name) the main display (code $result)" }
-    }
-    catch {
-        $failure = $_
-        # Best effort: write each original position back, then apply once; errors here are ignored. The display that
-        # was at 0,0 goes first, for the same reason the new main display does above
-        $order = @($sources | Sort-Object { if ($originals[$_].positionX -eq 0 -and $originals[$_].positionY -eq 0) { 0 } else { 1 } })
-        foreach ($gdi in $order) {
-            try {
-                $original = $originals[$gdi]
-                $back = [DisplayConfig]::Moved($original, $original.positionX, $original.positionY)
-                # The display that was at 0,0 was the main display; flag it main again
-                $flags = $pending
-                if ($original.positionX -eq 0 -and $original.positionY -eq 0) { $flags = $flags -bor [DisplayConfig]::CDS_SET_PRIMARY }
-                [void][DisplayConfig]::ChangeSettings($gdi, $back, $flags)
-            }
-            catch { }
-        }
-        try { [void][DisplayConfig]::ApplyPending() } catch { }
-        throw $failure
-    }
+    $source = $config.Modes[$index]
+    $result = [DisplayConfig]::Moved($config, $source.positionX, $source.positionY, $Validate)
+    if ($result -ne 0) { throw "Windows couldn't make $($Monitor.Name) the main display (code $result)" }
 }
 
 # One of the commands in $changes, on the monitor its first argument names
