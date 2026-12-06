@@ -13,7 +13,7 @@
     watch TOKEN            The timer mode and rotate start; not for direct use.
     restore                Returns every display to the configuration Windows has saved; takes no monitor id.
     hdr ID on|off          Turns HDR on or off on a monitor that supports it.
-    main ID                Makes the monitor the main display. If a step fails, every display's position is put back.
+    main ID                Makes the monitor the main display, in one layout change that Windows applies whole or not at all, and saves.
     check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything;
                            check main asks SetDisplayConfig whether the whole moved layout would work.
 
@@ -22,7 +22,7 @@
                            The file is written once, after its timer starts, and never replaced. Exactly one of keep,
                            revert, the timer and the stale check ends a change: each first takes the file, opened for
                            itself alone, and deletes it. A change past its deadline whose timer no longer runs is put
-                           back by list or the next change. set, mode, rotate and main are refused while a change is
+                           back by list or the next change. set, mode, rotate, hdr and main are refused while a change is
                            pending. What the timer and the stale check do goes to avodahrwx.displays.log next to the
                            pending file.
 
@@ -472,17 +472,13 @@ public static class DisplayConfig
     public const uint PATH_ACTIVE = 0x1;
     public const uint MODE_SOURCE = 1;
     public const int ENUM_CURRENT_SETTINGS = -1;
-    public const int ENUM_REGISTRY_SETTINGS = -2;
     public const uint DM_INTERLACED = 0x2;
-    public const uint DM_POSITION = 0x20;
     public const uint DM_DISPLAYORIENTATION = 0x80;
     public const uint DM_PELSWIDTH = 0x80000;
     public const uint DM_PELSHEIGHT = 0x100000;
     public const uint DM_DISPLAYFREQUENCY = 0x400000;
     public const uint CDS_UPDATEREGISTRY = 0x1;
     public const uint CDS_TEST = 0x2;
-    public const uint CDS_SET_PRIMARY = 0x10;
-    public const uint CDS_NORESET = 0x10000000;
     const uint MODE_IDX_INVALID = 0xFFFFFFFF;
     const int ERROR_INSUFFICIENT_BUFFER = 122;
 
@@ -625,9 +621,6 @@ public static class DisplayConfig
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int ChangeDisplaySettingsExW(string deviceName, ref DevMode mode, IntPtr window, uint flags, IntPtr param);
 
-    [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW")]
-    static extern int ChangeDisplaySettingsNull(IntPtr deviceName, IntPtr mode, IntPtr window, uint flags, IntPtr param);
-
     [DllImport("user32.dll")]
     static extern int DisplayConfigSetDeviceInfo(ref ColorState request);
 
@@ -710,13 +703,12 @@ public static class DisplayConfig
         return mode;
     }
 
-    // ENUM_CURRENT_SETTINGS or ENUM_REGISTRY_SETTINGS (the saved ones) of a source, by its GDI name
+    // The current settings of a source, by its GDI name
     public static DevMode GetSettings(string device, int which)
     {
         DevMode mode = NewDevMode();
         if (!EnumDisplaySettingsW(device, which, ref mode))
-            throw new InvalidOperationException("Windows has no " + (which == ENUM_REGISTRY_SETTINGS ? "saved" : "current")
-                + " settings for " + device);
+            throw new InvalidOperationException("Windows has no current settings for " + device);
         return mode;
     }
 
@@ -791,12 +783,6 @@ public static class DisplayConfig
         return ChangeDisplaySettingsExW(device, ref mode, IntPtr.Zero, flags, IntPtr.Zero);
     }
 
-    // Applies every change made with CDS_NORESET at once
-    public static int ApplyPending()
-    {
-        return ChangeDisplaySettingsNull(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
-    }
-
     // The mode with a new resolution and rate, given as the unrotated monitor's; a monitor in portrait takes them swapped
     public static DevMode Sized(DevMode mode, uint width, uint height, uint rate)
     {
@@ -827,14 +813,6 @@ public static class DisplayConfig
         }
         mode.displayOrientation = orientation;
         mode.fields = DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT;
-        return mode;
-    }
-
-    public static DevMode Moved(DevMode mode, int x, int y)
-    {
-        mode.positionX = x;
-        mode.positionY = y;
-        mode.fields = DM_POSITION;
         return mode;
     }
 
@@ -884,11 +862,9 @@ public static class DisplayConfig
         return SetDisplayConfig(0, null, 0, null, flags);
     }
 
-    // Asks Windows whether the configuration would work with every source mode moved by (-dx, -dy), the way the
-    // main display moves everything; nothing is applied. 0 means it would; otherwise an ERROR_ code
     // Shifts every source by -dx,-dy, so the one that was at dx,dy sits at 0,0 and is the main display, and applies
     // (and saves) or only validates exactly that: positions change, nothing else
-    public static int Moved(Config config, int dx, int dy, bool validate)
+    public static int MoveSources(Config config, int dx, int dy, bool validate)
     {
         ModeInfo[] modes = (ModeInfo[])config.Modes.Clone();
         for (int i = 0; i < modes.Length; i++)
@@ -1263,6 +1239,7 @@ function Restore-Settings($Monitor, [bool] $Validate) {
 }
 
 function Set-Hdr($Monitor, [string] $Value, [bool] $Validate) {
+    Assert-NothingPending
     if ($Value -ne 'on' -and $Value -ne 'off') { throw "hdr needs on or off, not '$Value'" }
     $hdr = [DisplayConfig]::GetHdr($Monitor.Target.adapterId, $Monitor.Target.id)
     if (-not $hdr.Supported) { throw "$($Monitor.Name) doesn't support HDR" }
@@ -1271,9 +1248,6 @@ function Set-Hdr($Monitor, [string] $Value, [bool] $Validate) {
     if ($result -ne 0) { throw "Windows couldn't turn HDR $Value on $($Monitor.Name) (code $result)" }
 }
 
-# Makes the monitor the main display: it moves to 0,0 and every other display moves by the same amount, all saved and
-# applied together. A check asks SetDisplayConfig whether the whole moved layout would work and changes nothing. If a
-# real change fails part-way, every display's position is written back before the error is thrown
 # Makes the monitor the main display: every display moves by the same amount so it sits at 0,0, in one change that
 # Windows applies whole or not at all, and saves. Windows refuses the same change made one display at a time with
 # ChangeDisplaySettingsEx, as the main display can't leave 0,0 first
@@ -1287,7 +1261,7 @@ function Set-Main($Monitor, [bool] $Validate) {
         throw "Windows has no position for $($Monitor.Name)"
     }
     $source = $config.Modes[$index]
-    $result = [DisplayConfig]::Moved($config, $source.positionX, $source.positionY, $Validate)
+    $result = [DisplayConfig]::MoveSources($config, $source.positionX, $source.positionY, $Validate)
     if ($result -ne 0) { throw "Windows couldn't make $($Monitor.Name) the main display (code $result)" }
 }
 

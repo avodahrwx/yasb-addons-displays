@@ -9,9 +9,10 @@ import Yasb.Common
 import Yasb.Themes
 import "displays-logic.js" as Logic
 
-// Displays: the display layout, from the bar. A left click opens a popup with the layouts (Extended, Mirrored, each
-// monitor alone) and each monitor's brightness and contrast; a right click swaps between two layouts chosen in
-// Prefs. DisplaysState reads and switches the layout through displays.ps1. README.md has the details
+// Displays: the display layout and settings, from the bar. A left click opens a popup with the layouts (Extended,
+// Mirrored, each monitor alone) and each monitor's brightness, contrast and display settings; a right click swaps
+// between two layouts chosen in Prefs. DisplaysState reads the layout and runs the changes through displays.ps1, and
+// runs yasbc reload after Make main display. README.md has the details
 Item {
     id: root
 

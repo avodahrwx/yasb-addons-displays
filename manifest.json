@@ -2,7 +2,7 @@
   "id": "avodahrwx.displays",
   "type": "widget",
   "title": "Displays: layouts and display settings",
-  "description": "Switch layouts from the bar, and set each monitor's brightness and contrast, resolution, refresh rate, HDR and orientation",
+  "description": "Switch layouts from the bar, and set each monitor's brightness and contrast, resolution, refresh rate, HDR, orientation and main display",
   "version": 2,
-  "released": "2026-12-05"
+  "released": "2026-12-06"
 }

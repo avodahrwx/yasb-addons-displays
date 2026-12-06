@@ -151,11 +151,11 @@ QtObject {
 
     // After a change failed or its output couldn't be read: a read, so the popup shows what's really on. The helper
     // deletes its pending file when applying fails, and its timer puts back a change that was applied
-    function recover(failed: var) {
-        const jobs = [makeJob(["list"], "")]
+    function recover() {
         // This job keeps the failed change's error line showing; only a later job of the user's clears it
-        jobs.forEach(recovery => recovery.keepError = true)
-        queue = queue.concat(jobs)
+        const read = makeJob(["list"], "")
+        read.keepError = true
+        queue = queue.concat([read])
     }
 
     // The job's helper run failed or printed nothing readable; stderr is the helper's error output
@@ -169,7 +169,7 @@ QtObject {
             answered = 0
         // A refused Keep or Revert on a change that already ended has nothing to report
         error = answer && Logic.refusalIsQuiet(stderr) ? "" : Logic.errorText(stderr, done.fail)
-        recover(done)
+        recover()
     }
 
     property Process helper: Process {

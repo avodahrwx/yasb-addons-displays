@@ -280,7 +280,6 @@ test("pendingState counts down to the deadline", () => {
     assert.deepEqual(logic.pendingState(pending, 20000), { active: true, seconds: 0, expired: true })
     assert.deepEqual(logic.pendingState(pending, 25000), { active: true, seconds: 0, expired: true })
     assert.deepEqual(logic.pendingState(null, 5000), { active: false, seconds: 0, expired: false })
-    assert.equal(logic.KEEP_SECONDS, 15)
 })
 
 test("iconShape draws the layout, and a question mark for anything else or an error", () => {

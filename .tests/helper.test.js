@@ -1,5 +1,6 @@
-// Runs displays.ps1 in Windows PowerShell 5.1, as the widget does. Only list and check run: check asks Windows
-// whether a layout would work without switching, so these tests never blank the screens
+// Runs displays.ps1 in Windows PowerShell 5.1, as the widget does. list and check run: check asks Windows
+// whether a layout would work without switching, so these tests never blank the screens. The tests also run
+// revert and watch, only against their own pending files, whose reverts are check commands
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const path = require("node:path")

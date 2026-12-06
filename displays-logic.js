@@ -11,8 +11,6 @@ function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-// Seconds a resolution, refresh rate or rotation change waits for Keep before it's put back
-var KEEP_SECONDS = 15
 var ROTATIONS = [0, 90, 180, 270]
 
 function positiveInt(value) {
@@ -428,7 +426,7 @@ function settingError(label) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { KEEP_SECONDS, parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName,
+    module.exports = { parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName,
         subtitle, current, tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
         pendingState, iconShape, settingError, displayOf }
