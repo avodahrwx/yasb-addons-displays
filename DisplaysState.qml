@@ -164,6 +164,8 @@ QtObject {
         if (failed.revertArgs.length > 0)
             jobs.push(makeJob(failed.revertArgs, qsTr("Windows couldn't put back the display settings"), "", []))
         jobs.push(makeJob(["list"], "", "", []))
+        // These jobs keep the failed change's error line showing; only a later job of the user's clears it
+        jobs.forEach(recovery => recovery.keepError = true)
         queue = queue.concat(jobs)
     }
 
@@ -178,7 +180,8 @@ QtObject {
             const parsed = Logic.parseState(runner.output)
             if (parsed.ok) {
                 displays.state = parsed.state
-                displays.error = ""
+                if (done.keepError !== true)
+                    displays.error = ""
                 if (done.pendingLabel !== "") {
                     displays.now = Date.now()
                     displays.pending = { id: done.args[1], label: done.pendingLabel,
