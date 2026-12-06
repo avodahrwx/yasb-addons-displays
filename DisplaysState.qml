@@ -69,14 +69,17 @@ QtObject {
     }
 
     // Reads the state again, once the helper is free. Every job prints the state, so a read behind another job
-    // would be redundant
-    function refresh() {
+    // would be redundant. keepError leaves the popup's error line as it is, for the reads while a change waits for
+    // Keep, so a failed Keep or Revert's message stays until the user acts again
+    function refresh(keepError: bool) {
+        const read = makeJob(["list"], "")
+        read.keepError = keepError === true
         if (runner.running) {
             if (queue.length === 0)
-                queue = [makeJob(["list"], "")]
+                queue = [read]
             return
         }
-        start(makeJob(["list"], ""))
+        start(read)
     }
 
     // Switches to a layout: extend, clone, only:ID, only:main or custom:ID,ID,...
@@ -144,17 +147,6 @@ QtObject {
         start(first)
     }
 
-    // After a restore job failed (never after a Revert, which the helper retries itself): read what's really on.
-    // Any other job passed here first returns to the configuration Windows has saved
-    function fallBack(failed: var) {
-        const jobs = []
-        if (failed.args[0] !== "restore")
-            jobs.push(makeJob(["restore"], qsTr("Windows couldn't put back the saved display settings")))
-        jobs.push(makeJob(["list"], ""))
-        jobs.forEach(recovery => recovery.keepError = true)
-        queue = queue.concat(jobs)
-    }
-
     // After a change failed or its output couldn't be read: a read, so the popup shows what's really on. The helper
     // deletes its pending file when applying fails, and its timer puts back a change that was applied
     function recover(failed: var) {
@@ -175,10 +167,7 @@ QtObject {
             answered = 0
         // A refused Keep or Revert on a change that already ended has nothing to report
         error = answer && Logic.refusalIsQuiet(stderr) ? "" : Logic.errorText(stderr, done.fail)
-        if (done.args[0] === "restore")
-            fallBack(done)
-        else
-            recover(done)
+        recover(done)
     }
 
     property Process helper: Process {
@@ -220,7 +209,7 @@ QtObject {
         running: displays.pending !== null
         onTriggered: {
             displays.now = Date.now()
-            displays.refresh()
+            displays.refresh(true)
         }
     }
 

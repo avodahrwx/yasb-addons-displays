@@ -428,7 +428,7 @@ function settingError(label) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { KEEP_SECONDS, parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName, subtitle, current,
-        tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
+    module.exports = { KEEP_SECONDS, parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName,
+        subtitle, current, tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
         pendingState, iconShape, settingError, displayOf }
