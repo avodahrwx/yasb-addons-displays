@@ -55,7 +55,7 @@ Each monitor that's on has a **Display settings** section in its card. Click its
 
 After a change to the resolution, refresh rate or orientation, the card asks **Keep these display settings?** Click **Keep** to save the change, along with every other display's current settings, in Windows' own display configuration, as Settings does. Click **Revert**, or wait 15 seconds, to put the monitor back to the resolution, refresh rate and orientation it had before the change. A change that fails or times out is put back the same way. If the change closed the popup, it opens again on the bar of your main display, when that bar has the Displays widget. HDR and the main display change at once.
 
-While a change is running or waiting for Keep, the other display settings, the layout tiles and the right click are disabled, and the popup stays open when it loses focus. The brightness and contrast sliders stay enabled. Esc closes the popup, but the countdown keeps going and the change reverts at 0. If a screen stays dark after a change, wait 15 seconds, or press Win+P and choose Extend, which also puts back the saved settings.
+While a change is running or waiting for Keep, the other display settings, the layout tiles and the right click are disabled, and the popup stays open when it loses focus. The brightness and contrast sliders stay enabled. Esc closes the popup, but the countdown keeps going and the change reverts at 0. If a screen stays dark after a change, wait 15 seconds, or press Win+P and choose Extend, which usually puts back the saved settings too.
 
 In Mirrored, the monitors share one picture, so a resolution or refresh rate change on one card changes them all.
 
