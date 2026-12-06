@@ -13,6 +13,8 @@ ColumnLayout {
     property bool open: false
     property color textColor
     property color hoverColor
+    // The header's fill when the pointer isn't on it and it has no focus
+    property color restColor: "transparent"
     property font font
     property font iconFont
     property string chevronClosed
@@ -39,7 +41,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 28
         radius: 4
-        color: headerArea.containsMouse || header.activeFocus ? section.hoverColor : "transparent"
+        color: headerArea.containsMouse || header.activeFocus ? section.hoverColor : section.restColor
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: section.badge > 0 ? qsTr("%1, %2 changed").arg(section.title).arg(section.badge)
