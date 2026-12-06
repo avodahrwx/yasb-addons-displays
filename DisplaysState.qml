@@ -191,6 +191,10 @@ QtObject {
                 }
                 if (done.keepError !== true)
                     displays.error = ""
+                // YASB picks the bar for the main display only when it starts, so after a new main display it
+                // reloads, as `yasbc reload` would
+                if (done.args.length > 0 && done.args[0] === "main")
+                    reloader.run()
                 // An HDR mode set can finish after the helper returns, so read once more
                 if (done.args.length > 0 && done.args[0] === "hdr")
                     displays.queue = [displays.makeJob(["list"], "")].concat(displays.queue)
@@ -206,6 +210,21 @@ QtObject {
             displays.failed(done, runner.errorOutput)
             displays.next()
         }
+    }
+
+    // Reloads YASB with yasbc, from the folder of the YASB that runs this widget
+    property Process reloader: Process {
+        id: reloader
+
+        shell: false
+        timeout: 15000
+        // yasbc.exe beside yasb.exe; on PATH when YASB was started without a folder
+        command: {
+            const program = String(Qt.application.arguments[0] ?? "")
+            const cut = Math.max(program.lastIndexOf("\\"), program.lastIndexOf("/"))
+            return [cut >= 0 ? program.slice(0, cut) + "\\yasbc.exe" : "yasbc.exe", "reload"]
+        }
+        onFailed: reason => console.warn("Displays: couldn't reload YASB: " + reason)
     }
 
     // While a change waits for Keep: keep the countdown current and read the state each second, so the strip goes when

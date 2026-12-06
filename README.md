@@ -51,7 +51,7 @@ Each monitor that's on has a **Display settings** section in its card. Click its
 - **Refresh rate** lists the rates the monitor offers at its resolution. A new resolution keeps your rate when it offers it, and otherwise takes the highest.
 - **HDR** turns HDR on or off. It shows only on monitors that support HDR.
 - **Orientation** offers Landscape, Portrait, Landscape (flipped) and Portrait (flipped).
-- **Make main display** shows on every monitor that isn't the main display.
+- **Make main display** shows on every monitor that isn't the main display. YASB picks the bar for the main display only when it starts, so the widget reloads YASB after the change.
 
 After a change to the resolution, refresh rate or orientation, the card asks **Keep these display settings?** Click **Keep** to save that monitor's resolution, refresh rate and orientation, exactly as shown, in Windows' own display configuration, as Settings does. Click **Revert**, or wait 15 seconds, to put back what the monitor had before the change, unsaved. If that fails, the script falls back to the configuration Windows has saved, but only when that monitor is still connected and on. HDR and the main display change at once.
 
