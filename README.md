@@ -50,12 +50,12 @@ Each monitor that's on has a **Display settings** section in its card. Click its
 - **Resolution** lists the monitor's resolutions, largest first. The monitor's own is marked recommended.
 - **Refresh rate** lists the rates the monitor offers at its resolution. A new resolution keeps your rate when it offers it, and otherwise takes the highest.
 - **HDR** turns HDR on or off. It shows only on monitors that support HDR.
-- **Orientation** turns the monitor to portrait or back.
+- **Orientation** offers Landscape, Portrait, Landscape (flipped) and Portrait (flipped).
 - **Make main display** shows on every monitor that isn't the main display.
 
-After a change to the resolution, refresh rate or orientation, the card asks **Keep these display settings?** Click **Keep** to save the change. Click **Revert**, or wait 15 seconds, to put the monitor back to the resolution, refresh rate and orientation it had before the change. A change that fails or times out is put back the same way. If the change closed the popup, it opens again on your main display. HDR and the main display change at once.
+After a change to the resolution, refresh rate or orientation, the card asks **Keep these display settings?** Click **Keep** to save the change, along with every other display's current settings, in Windows' own display configuration, as Settings does. Click **Revert**, or wait 15 seconds, to put the monitor back to the resolution, refresh rate and orientation it had before the change. A change that fails or times out is put back the same way. If the change closed the popup, it opens again on the bar of your main display, when that bar has the Displays widget. HDR and the main display change at once.
 
-While a change is running or waiting for Keep, the other controls, the layout tiles and the right click are disabled, and the popup stays open when it loses focus. Esc closes the popup, but the countdown keeps going and the change reverts at 0.
+While a change is running or waiting for Keep, the other display settings, the layout tiles and the right click are disabled, and the popup stays open when it loses focus. The brightness and contrast sliders stay enabled. Esc closes the popup, but the countdown keeps going and the change reverts at 0. If a screen stays dark after a change, wait 15 seconds, or press Win+P and choose Extend, which also puts back the saved settings.
 
 In Mirrored, the monitors share one picture, so a resolution or refresh rate change on one card changes them all.
 
@@ -71,7 +71,7 @@ In Mirrored, the monitors share one picture, so a resolution or refresh rate cha
 
 ## How it works
 
-`displays.ps1` reads and switches the layout through Windows' display configuration API, the one Win+P and Settings use. It also changes a monitor's resolution, refresh rate and orientation through Windows' display settings call, and HDR through the display configuration API. A resolution, refresh rate or orientation change isn't saved until you keep it, so if YASB closes while it waits, Windows goes back to your saved settings the next time you sign in. The widget runs it with Windows PowerShell, with `-ExecutionPolicy Bypass` for that one run, when YASB starts, when screens change, when the popup opens, and when you switch. It makes no network calls and needs no admin rights. Brightness and contrast come from YASB itself, and the script reports each monitor's Windows display handle so the popup can put each monitor's sliders on its own card.
+`displays.ps1` reads and switches the layout through Windows' display configuration API, the one Win+P and Settings use. It also changes a monitor's resolution, refresh rate and orientation through Windows' display settings call, and HDR through the display configuration API. A resolution, refresh rate or orientation change isn't saved until you keep it, so if YASB closes while it waits, Windows goes back to your saved settings the next time you sign in. If putting a change back fails, the script returns to the configuration Windows has saved. The widget runs it with Windows PowerShell, with `-ExecutionPolicy Bypass` for that one run, when YASB starts, when screens change, when the popup opens, when you switch, and when you change a setting. It makes no network calls and needs no admin rights. Brightness and contrast come from YASB itself, and the script reports each monitor's Windows display handle so the popup can put each monitor's sliders on its own card.
 
 Each monitor is known by the maker and model code in its EDID and by its serial number, so a pick in Prefs survives moving the monitor to another port. A monitor that reports no serial number is known by its maker, model code and an id from the port it's connected to.
 

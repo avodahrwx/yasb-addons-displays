@@ -129,6 +129,8 @@ test("check accepts every setting change on each active monitor and changes noth
             assert.equal(result.status, 0, `check ${change.join(" ")}: ${result.stderr}`)
         }
     }
+    const restore = run("check", "restore")
+    assert.equal(restore.status, 0, `check restore: ${restore.stderr}`)
     assert.deepEqual(list(), before)
 })
 

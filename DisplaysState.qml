@@ -29,6 +29,8 @@ QtObject {
         && !queue.some(queued => queued.args[0] !== "list")
     // A change waiting for Keep: { id, label, deadline, revertArgs }, or null
     property var pending: null
+    // How many Displays popups are open, across every bar, so a change shows Keep and Revert in one popup only
+    property int openPopups: 0
     // The time, kept current each second while a change is pending, for the countdown
     property double now: Date.now()
     readonly property var countdown: Logic.pendingState(pending, now)
@@ -43,6 +45,14 @@ QtObject {
 
     function makeJob(args: var, fail: string, pendingLabel: string, revertArgs: var): var {
         return { args: args, fail: fail, pendingLabel: pendingLabel, revertArgs: revertArgs }
+    }
+
+    // A job that puts a change back (a revert or a put-back), so its own failure falls back to Windows' saved
+    // configuration
+    function makePutBack(args: var, fail: string): var {
+        const putBack = makeJob(args, fail, "", [])
+        putBack.putBack = true
+        return putBack
     }
 
     // What the monitor shows now, or null if it is off or unknown
@@ -138,7 +148,7 @@ QtObject {
             return
         const back = pending.revertArgs
         pending = null
-        run(makeJob(back, qsTr("Windows couldn't put back the saved display settings"), "", []))
+        run(makePutBack(back, qsTr("Windows couldn't put back the saved display settings")))
     }
 
     function setSectionOpen(id: string, open: bool) {
@@ -156,17 +166,41 @@ QtObject {
         start(first)
     }
 
+    // After a put-back failed: return to the configuration Windows has saved, then read what's really on. A failing
+    // restore only reads
+    function fallBack(failed: var) {
+        const jobs = []
+        if (failed.args[0] !== "restore")
+            jobs.push(makeJob(["restore"], qsTr("Windows couldn't put back the saved display settings"), "", []))
+        jobs.push(makeJob(["list"], "", "", []))
+        jobs.forEach(recovery => recovery.keepError = true)
+        queue = queue.concat(jobs)
+    }
+
     // After a change failed or its output couldn't be read: a timeout doesn't prove Windows didn't apply a mode or
     // rotation, so queue its revertArgs (the helper applies them without saving; restoring the current mode is
     // harmless if nothing changed), then a read so the popup shows what's really on
     function recover(failed: var) {
         const jobs = []
         if (failed.revertArgs.length > 0)
-            jobs.push(makeJob(failed.revertArgs, qsTr("Windows couldn't put back the display settings"), "", []))
+            jobs.push(makePutBack(failed.revertArgs, qsTr("Windows couldn't put back the display settings")))
         jobs.push(makeJob(["list"], "", "", []))
         // These jobs keep the failed change's error line showing; only a later job of the user's clears it
         jobs.forEach(recovery => recovery.keepError = true)
         queue = queue.concat(jobs)
+    }
+
+    // The job's helper run failed or printed nothing readable
+    function failed(done: var) {
+        if (done.args.length === 0 || done.args[0] === "list") {
+            error = qsTr("Couldn't read the displays")
+            return
+        }
+        error = done.fail
+        if (done.putBack === true || done.args[0] === "restore")
+            fallBack(done)
+        else
+            recover(done)
     }
 
     property Process helper: Process {
@@ -182,6 +216,9 @@ QtObject {
                 displays.state = parsed.state
                 if (done.keepError !== true)
                     displays.error = ""
+                // An HDR mode set can finish after the helper returns, so read once more
+                if (done.args.length > 0 && done.args[0] === "hdr")
+                    displays.queue = [displays.makeJob(["list"], "", "", [])].concat(displays.queue)
                 if (done.pendingLabel !== "") {
                     displays.now = Date.now()
                     displays.pending = { id: done.args[1], label: done.pendingLabel,
@@ -189,24 +226,14 @@ QtObject {
                 }
             } else {
                 console.warn("Displays: " + parsed.error)
-                if (done.args.length > 0 && done.args[0] !== "list") {
-                    displays.error = done.fail
-                    displays.recover(done)
-                } else {
-                    displays.error = qsTr("Couldn't read the displays")
-                }
+                displays.failed(done)
             }
             displays.next()
         }
         onFailed: reason => {
             const done = displays.job
             console.warn("Displays: " + Logic.errorText(runner.errorOutput, reason))
-            if (done.args.length > 0 && done.args[0] !== "list") {
-                displays.error = done.fail
-                displays.recover(done)
-            } else {
-                displays.error = qsTr("Couldn't read the displays")
-            }
+            displays.failed(done)
             displays.next()
         }
     }

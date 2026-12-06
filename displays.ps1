@@ -8,8 +8,9 @@
     set LAYOUT     Switches to LAYOUT, then prints the new state as list does.
     mode ID WxH@RATE       Sets a monitor's resolution and refresh rate until keep or revert.
     rotate ID DEGREES      Turns a monitor to 0, 90, 180 or 270 degrees until keep or revert.
-    keep ID                Saves the monitor's current resolution, refresh rate and orientation.
+    keep ID                Saves every display's current resolution, refresh rate, orientation and position into Windows' display configuration database, as Settings does; ID must be an active monitor.
     revert ID              Puts back the monitor's saved resolution, refresh rate and orientation.
+    restore                Returns every display to the configuration Windows has saved; takes no monitor id.
     hdr ID on|off          Turns HDR on or off on a monitor that supports it.
     main ID                Makes the monitor the main display. If a step fails, every display's position is put back.
     check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything;
@@ -22,7 +23,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('list', 'check', 'set', 'mode', 'rotate', 'keep', 'revert', 'hdr', 'main')][string] $Command,
+    [ValidateSet('list', 'check', 'set', 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main')][string] $Command,
     [Parameter(Position = 1, ValueFromRemainingArguments)][string[]] $Rest = @()
 )
 
@@ -30,7 +31,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 # The commands that change one monitor's settings; check followed by one of them only asks Windows
-$changes = 'mode', 'rotate', 'keep', 'revert', 'hdr', 'main'
+$changes = 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main'
 
 $displayConfig = @'
 using System;
@@ -44,6 +45,7 @@ public static class DisplayConfig
     public const uint SDC_TOPOLOGY_EXTEND = 0x4;
     public const uint SDC_TOPOLOGY_SUPPLIED = 0x10;
     public const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x20;
+    public const uint SDC_USE_DATABASE_CURRENT = 0xF;
     public const uint SDC_VALIDATE = 0x40;
     public const uint SDC_APPLY = 0x80;
     public const uint SDC_SAVE_TO_DATABASE = 0x200;
@@ -456,6 +458,23 @@ public static class DisplayConfig
         return SetDisplayConfig(count, paths, 0, null, flags);
     }
 
+    // Applies (or, with validate, only checks) the configuration as queried, with every mode as it is, and with apply
+    // saves it into Windows' display configuration database, as Settings does. 0 means it worked; otherwise an
+    // ERROR_ code
+    public static int SaveConfig(Config config, bool validate)
+    {
+        uint flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | (validate ? SDC_VALIDATE : (SDC_APPLY | SDC_SAVE_TO_DATABASE));
+        return SetDisplayConfig((uint)config.Paths.Length, config.Paths, (uint)config.Modes.Length, config.Modes, flags);
+    }
+
+    // Returns to the configuration Windows has saved (or, with validate, only checks that it could). 0 means it
+    // worked; otherwise an ERROR_ code
+    public static int Restore(bool validate)
+    {
+        uint flags = SDC_USE_DATABASE_CURRENT | (validate ? SDC_VALIDATE : SDC_APPLY);
+        return SetDisplayConfig(0, null, 0, null, flags);
+    }
+
     // Asks Windows whether the configuration would work with every source mode moved by (-dx, -dy), the way the
     // main display moves everything; nothing is applied. 0 means it would; otherwise an ERROR_ code
     public static int ValidateMoved(Config config, int dx, int dy)
@@ -751,10 +770,18 @@ function Set-Rotation($Monitor, [string] $Value, [bool] $Validate) {
     Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate 0) "a rotation of $Value degrees on $($Monitor.Name)"
 }
 
-# Saves the monitor's current resolution, rate and orientation
+# Saves every display's current mode and position together into Windows' display configuration database, as Settings
+# does. The monitor is only checked to be on
 function Save-Settings($Monitor, [bool] $Validate) {
-    $mode = [DisplayConfig]::Whole([DisplayConfig]::GetSettings($Monitor.Gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS))
-    Send-Mode $Monitor.Gdi $mode (Get-ChangeFlags $Validate ([DisplayConfig]::CDS_UPDATEREGISTRY)) "the settings of $($Monitor.Name)"
+    $config = [DisplayConfig]::Query([DisplayConfig]::QDC_ONLY_ACTIVE_PATHS)
+    $result = [DisplayConfig]::SaveConfig($config, $Validate)
+    if ($result -ne 0) { throw "Windows couldn't save the display settings (code $result)" }
+}
+
+# Returns every display to the configuration Windows has saved
+function Restore-Saved([bool] $Validate) {
+    $result = [DisplayConfig]::Restore($Validate)
+    if ($result -ne 0) { throw "Windows couldn't put back the saved display settings (code $result)" }
 }
 
 # Puts back the monitor's saved resolution, rate and orientation
@@ -830,6 +857,7 @@ function Set-Main($Monitor, [bool] $Validate) {
 # One of the commands in $changes, on the monitor its first argument names
 function Invoke-Change([string] $Name, [string[]] $Arguments, [bool] $Validate) {
     if ($null -eq $Arguments) { $Arguments = @() }
+    if ($Name -eq 'restore') { Restore-Saved $Validate; return }
     if ($Arguments.Count -lt 1 -or $Arguments[0] -eq '') { throw "$Name needs a monitor id" }
     $monitor = Find-Active $Arguments[0]
     $value = if ($Arguments.Count -gt 1) { $Arguments[1] } else { '' }

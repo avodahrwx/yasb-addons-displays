@@ -161,7 +161,8 @@ Item {
     // A change waiting for Keep opens the popup on the main display's bar, so Keep and Revert are in front of the user,
     // even when the change closed the popup or rebuilt the bar
     function showPending() {
-        if (DisplaysState.pending === null || !onMainScreen || popup.visible || !root.Window.window?.visible)
+        if (DisplaysState.pending === null || !onMainScreen || DisplaysState.openPopups > 0
+                || !root.Window.window?.visible)
             return
         placePopup()
         popup.open()
@@ -182,8 +183,20 @@ Item {
     Keys.onReturnPressed: togglePopup()
     Keys.onSpacePressed: togglePopup()
 
-    // The popup is a separate window, so hide it when the widget is destroyed
-    Component.onDestruction: popup.hide()
+    // Whether this widget's popup is counted in DisplaysState.openPopups
+    property bool counted: false
+    function setCounted(open: bool) {
+        if (open === counted)
+            return
+        counted = open
+        DisplaysState.openPopups += open ? 1 : -1
+    }
+
+    // The popup is a separate window, so hide it when the widget is destroyed, and stop counting it
+    Component.onDestruction: {
+        popup.hide()
+        setCounted(false)
+    }
     Component.onCompleted: Qt.callLater(root.showPending)
 
     DisplayBrightness {
@@ -328,12 +341,13 @@ Item {
         anchor: root
         font: root.settings.popupFont
         theme: root.theme
-        // Stays open while a change waits for Keep, so a click elsewhere doesn't hide the countdown
-        pinned: DisplaysState.pending !== null
+        // Stays open while a change runs or waits for Keep, so a click elsewhere doesn't hide the countdown
+        pinned: !DisplaysState.canChange
         backdropItem: surface
         enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: root.settings.popupOpenDuration; easing.type: Easing.OutCubic }
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: root.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
+            root.setCounted(visible)
             if (!visible)
                 reveal = 0
         }
