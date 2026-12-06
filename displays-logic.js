@@ -415,13 +415,20 @@ function iconShape(state, error) {
     return state.layout === "extend" || state.layout === "clone" || state.layout === "single" ? state.layout : "other"
 }
 
+// Whether the helper refused Keep or Revert only because the change had already ended (its timer, or the other button,
+// got there first), which needs no error line
+function refusalIsQuiet(errorOutput) {
+    return String(errorOutput === undefined || errorOutput === null ? "" : errorOutput)
+        .indexOf("No change is waiting for Keep") !== -1
+}
+
 // The popup's line when Windows refuses a resolution, refresh rate or rotation
 function settingError(label) {
     return "Windows couldn't set " + label
 }
 
 if (typeof module !== "undefined")
-    module.exports = { KEEP_SECONDS, parseState, errorText, monitorsOf, activeMonitors, displayName, subtitle, current,
+    module.exports = { KEEP_SECONDS, parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName, subtitle, current,
         tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
         pendingState, iconShape, settingError, displayOf }

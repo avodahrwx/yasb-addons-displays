@@ -308,3 +308,10 @@ test("displayOf finds a monitor's display settings in the state", () => {
     assert.equal(logic.displayOf(state, "GONE-1"), null)
     assert.equal(logic.displayOf(null, dell.id), null)
 })
+
+test("refusalIsQuiet is true only when the change had already ended", () => {
+    assert.equal(logic.refusalIsQuiet('{"error":"No change is waiting for Keep on DELL S2725QS"}'), true)
+    assert.equal(logic.refusalIsQuiet('{"error":"Another program has the display settings file open; try again"}'), false)
+    assert.equal(logic.refusalIsQuiet(""), false)
+    assert.equal(logic.refusalIsQuiet(undefined), false)
+})

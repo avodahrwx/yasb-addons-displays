@@ -31,6 +31,9 @@ QtObject {
     readonly property var pending: state !== null && state.pending !== undefined ? state.pending : null
     // The deadline of the pending change Keep or Revert was last pressed for, so a second press does nothing
     property double answered: 0
+    // The deadline of the pending change the popup was last opened for, so reading the same change again never
+    // reopens a popup the user closed
+    property double shownDeadline: 0
     // How many Displays popups are open, across every bar, so a change shows Keep and Revert in one popup only
     property int openPopups: 0
     // The time, kept current each second while a change is pending, for the countdown
@@ -47,14 +50,6 @@ QtObject {
 
     function makeJob(args: var, fail: string): var {
         return { args: args, fail: fail }
-    }
-
-    // A job that puts a change back (a revert or a put-back), so its own failure falls back to Windows' saved
-    // configuration
-    function makePutBack(args: var, fail: string): var {
-        const putBack = makeJob(args, fail)
-        putBack.putBack = true
-        return putBack
     }
 
     function start(started: var) {
@@ -131,7 +126,7 @@ QtObject {
         if (pending === null || answered === pending.deadline)
             return
         answered = pending.deadline
-        run(makePutBack(["revert", pending.id], qsTr("Windows couldn't put back the display settings")))
+        run(makeJob(["revert", pending.id], qsTr("Windows couldn't put back the display settings")))
     }
 
     function setSectionOpen(id: string, open: bool) {
@@ -149,8 +144,8 @@ QtObject {
         start(first)
     }
 
-    // After a put-back failed: return to the configuration Windows has saved, then read what's really on. A failing
-    // restore only reads
+    // After a restore job failed (never after a Revert, which the helper retries itself): read what's really on.
+    // Any other job passed here first returns to the configuration Windows has saved
     function fallBack(failed: var) {
         const jobs = []
         if (failed.args[0] !== "restore")
@@ -169,14 +164,18 @@ QtObject {
         queue = queue.concat(jobs)
     }
 
-    // The job's helper run failed or printed nothing readable
-    function failed(done: var) {
+    // The job's helper run failed or printed nothing readable; stderr is the helper's error output
+    function failed(done: var, stderr: string) {
         if (done.args.length === 0 || done.args[0] === "list") {
             error = qsTr("Couldn't read the displays")
             return
         }
-        error = done.fail
-        if (done.putBack === true || done.args[0] === "restore")
+        const answer = done.args[0] === "keep" || done.args[0] === "revert"
+        if (answer)
+            answered = 0
+        // A refused Keep or Revert on a change that already ended has nothing to report
+        error = answer && Logic.refusalIsQuiet(stderr) ? "" : Logic.errorText(stderr, done.fail)
+        if (done.args[0] === "restore")
             fallBack(done)
         else
             recover(done)
@@ -200,14 +199,14 @@ QtObject {
                     displays.queue = [displays.makeJob(["list"], "")].concat(displays.queue)
             } else {
                 console.warn("Displays: " + parsed.error)
-                displays.failed(done)
+                displays.failed(done, runner.errorOutput)
             }
             displays.next()
         }
         onFailed: reason => {
             const done = displays.job
             console.warn("Displays: " + Logic.errorText(runner.errorOutput, reason))
-            displays.failed(done)
+            displays.failed(done, runner.errorOutput)
             displays.next()
         }
     }
