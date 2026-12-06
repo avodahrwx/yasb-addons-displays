@@ -26,7 +26,19 @@ test("parseState reads the helper's output and fills in what's missing", () => {
     const parsed = logic.parseState(text)
     assert.equal(parsed.ok, true)
     assert.deepEqual(parsed.state, { layout: "extend",
-        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0, display: null }] })
+        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0, display: null }], pending: null })
+})
+
+test("parseState reads the pending change", () => {
+    const base = { layout: "extend", monitors: [{ ...dell, hmonitor: 1 }] }
+    const read = pending => logic.parseState(JSON.stringify({ ...base, pending })).state.pending
+    assert.deepEqual(read({ id: dell.id, label: "3840 × 2160 at 120 Hz", deadline: 1000 }),
+        { id: dell.id, label: "3840 × 2160 at 120 Hz", deadline: 1000 })
+    assert.equal(read(null), null)
+    assert.equal(read(undefined), null)
+    assert.equal(read({ id: "", label: "x", deadline: 1 }), null)
+    assert.equal(read({ id: dell.id, label: "x", deadline: "soon" }), null)
+    assert.deepEqual(read({ id: dell.id, deadline: 5 }), { id: dell.id, label: "", deadline: 5 })
 })
 
 test("parseState keeps a numeric hmonitor and turns anything else into 0", () => {

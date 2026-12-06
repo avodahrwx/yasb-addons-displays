@@ -55,7 +55,15 @@ function parseDisplay(monitor) {
     }
 }
 
-// The helper's output as { ok, state, error }. A state is { layout, monitors }, and each monitor
+// The change waiting for Keep, from the helper: { id, label, deadline } (deadline in Unix milliseconds), or null
+function parsePending(value) {
+    if (!isObject(value) || typeof value.id !== "string" || value.id === ""
+            || typeof value.deadline !== "number" || !isFinite(value.deadline))
+        return null
+    return { id: value.id, label: typeof value.label === "string" ? value.label : "", deadline: value.deadline }
+}
+
+// The helper's output as { ok, state, error }. A state is { layout, monitors, pending }, and each monitor
 // { id, name, connection, active, main, hmonitor, display }; hmonitor is the monitor's Windows handle (HMONITOR) as a
 // number, 0 when the monitor is off; display is the monitor's settings (see parseDisplay) or null
 function parseState(text) {
@@ -86,7 +94,8 @@ function parseState(text) {
             display: parseDisplay(monitor),
         })
     }
-    return { ok: true, state: { layout: parsed.layout, monitors: monitors }, error: "" }
+    return { ok: true, state: { layout: parsed.layout, monitors: monitors, pending: parsePending(parsed.pending) },
+        error: "" }
 }
 
 // The message the helper wrote as {"error": "..."} in its error output, or fallback when there is none
