@@ -1288,8 +1288,10 @@ function Set-Main($Monitor, [bool] $Validate) {
         if ($result -ne 0) { throw "Windows wouldn't make $($Monitor.Name) the main display (code $result)" }
         return
     }
-    $sources = @(Read-Monitors | Where-Object { $_.Active -and $_.Gdi -ne '' } | ForEach-Object { $_.Gdi } |
-        Sort-Object -Unique)
+    # The new main display first: Windows refuses to move the current main display away from 0,0 while it's still
+    # the main display, so the new one has to take 0,0 and the main flag before the others move
+    $sources = @(@($Monitor.Gdi) + @(Read-Monitors | Where-Object { $_.Active -and $_.Gdi -ne '' -and $_.Gdi -ne $Monitor.Gdi } |
+        ForEach-Object { $_.Gdi } | Sort-Object -Unique))
     # Every display's position now, so a failure can put them back
     $originals = @{}
     foreach ($gdi in $sources) { $originals[$gdi] = [DisplayConfig]::GetSettings($gdi, [DisplayConfig]::ENUM_CURRENT_SETTINGS) }
@@ -1308,8 +1310,10 @@ function Set-Main($Monitor, [bool] $Validate) {
     }
     catch {
         $failure = $_
-        # Best effort: write each original position back, then apply once; errors here are ignored
-        foreach ($gdi in $sources) {
+        # Best effort: write each original position back, then apply once; errors here are ignored. The display that
+        # was at 0,0 goes first, for the same reason the new main display does above
+        $order = @($sources | Sort-Object { if ($originals[$_].positionX -eq 0 -and $originals[$_].positionY -eq 0) { 0 } else { 1 } })
+        foreach ($gdi in $order) {
             try {
                 $original = $originals[$gdi]
                 $back = [DisplayConfig]::Moved($original, $original.positionX, $original.positionY)
