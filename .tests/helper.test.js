@@ -19,7 +19,7 @@ const skip = process.platform === "win32" ? false : "needs Windows"
 const testFolder = path.join(os.tmpdir(), `displays-test-${process.pid}`)
 fs.mkdirSync(testFolder, { recursive: true })
 const pendingFile = path.join(testFolder, "pending.json")
-const logFile = path.join(testFolder, "avodahrwx.displays.log")
+const logFile = path.join(testFolder, "displays.log")
 test.after(() => fs.rmSync(testFolder, { recursive: true, force: true }))
 
 const helperArgs = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,

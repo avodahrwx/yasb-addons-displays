@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Yasb
+import Yasb.Common
 import "displays-logic.js" as Logic
 
 // The display state every Displays widget shows, and the one helper run that reads and changes it. A singleton, so
@@ -49,6 +50,9 @@ QtObject {
         + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
     readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("displays.ps1"))
         .replace(/^file:\/\/\//, "")).replace(/\//g, "\\")
+    // The helper keeps a change waiting for Keep, and its log, in the widget's data folder
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string pendingFile: dataFolder.file("pending.json")
 
     function makeJob(args: var, fail: string): var {
         return { args: args, fail: fail }
@@ -57,7 +61,7 @@ QtObject {
     function start(started: var) {
         job = started
         runner.command = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]
-            .concat(started.args)
+            .concat(pendingFile !== "" ? ["-PendingFile", pendingFile] : [], started.args)
         runner.run()
     }
 

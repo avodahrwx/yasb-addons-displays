@@ -17,14 +17,15 @@
     check COMMAND ...      Asks Windows whether a layout or one of the changes above would work, without changing anything;
                            check main asks SetDisplayConfig whether the whole moved layout would work.
 
-    -PendingFile PATH      The pending change's file, by default in %LOCALAPPDATA%\YASB; the tests pass one of their own.
+    -PendingFile PATH      The pending change's file. The widget passes pending.json in its data folder, which is also the
+                           default, %LOCALAPPDATA%\YASB\data\avodahrwx.displays; the tests pass one of their own.
                            list reports the pending change as pending: null or { id, label, deadline }, the deadline in Unix milliseconds.
                            The file is written once, after its timer starts, and never replaced. Exactly one of keep,
                            revert, the timer and the stale check ends a change: each first takes the file, opened for
                            itself alone, and deletes it. A change past its deadline whose timer no longer runs is put
                            back by list or the next change. set, mode, rotate, hdr and main are refused while a change is
-                           pending. What the timer and the stale check do goes to avodahrwx.displays.log next to the
-                           pending file.
+                           pending. What the timer and the stale check do goes to displays.log next to the pending
+                           file.
 
     LAYOUT is extend, clone, only:ID, only:main or custom:ID,ID,... (those monitors, extended). On failure the
     script writes {"error": "..."} to the error output and exits with 1. Needs no admin rights. Runs in Windows
@@ -45,9 +46,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 # The commands that change one monitor's settings; check followed by one of them only asks Windows
 $changes = 'mode', 'rotate', 'keep', 'revert', 'restore', 'hdr', 'main'
-$pendingPath = if ($PendingFile -ne '') { $PendingFile } else { Join-Path $env:LOCALAPPDATA 'YASB\avodahrwx.displays.pending.json' }
+$pendingPath = if ($PendingFile -ne '') { $PendingFile } else { Join-Path $env:LOCALAPPDATA 'YASB\data\avodahrwx.displays\pending.json' }
 # The log of what the timer and the stale check did, next to the pending file
-$logPath = Join-Path (Split-Path -Parent $pendingPath) 'avodahrwx.displays.log'
+$logPath = Join-Path (Split-Path -Parent $pendingPath) 'displays.log'
 # Milliseconds a change waits for Keep; how long past its deadline a change whose recorded timer is gone is still taken
 # as pending; the same for a file with no timer recorded; how long the timer keeps trying an unreadable file past the
 # deadline; how old a malformed file gets before it's moved aside; how long a new timer waits for its file to appear
