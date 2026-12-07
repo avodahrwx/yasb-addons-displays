@@ -102,7 +102,7 @@ Item {
     }
     readonly property string edge: bar.edge
 
-    // This widget's section of the setup's settings file, which Prefs fills in when the bar starts and after each Apply
+    // This widget's section of the config's settings file, which Prefs fills in when the bar starts and after each Apply
     readonly property string settingsId: "avodahrwx.displays"
     property var userSettings: ({})
     // The right click's pair, as the Prefs panel shows it
