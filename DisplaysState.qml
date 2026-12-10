@@ -53,6 +53,10 @@ QtObject {
     // The helper keeps a change waiting for Keep, and its log, in the widget's data folder
     readonly property DataFolder dataFolder: DataFolder {}
     readonly property string pendingFile: dataFolder.file("pending.json")
+    // The monitors' ids, left to right as Windows' Display settings last arranged them with two or more on, so the
+    // order holds while only one is on. Kept in the data folder, so it holds after YASB restarts too
+    readonly property string orderFile: dataFolder.file("order.json")
+    property var order: []
 
     function makeJob(args: var, fail: string): var {
         return { args: args, fail: fail }
@@ -191,7 +195,12 @@ QtObject {
                 const text = runner.output.trim()
                 if (text !== displays.stateText) {
                     displays.stateText = text
-                    displays.state = parsed.state
+                    const order = Logic.rememberOrder(parsed.state, displays.order)
+                    if (JSON.stringify(order) !== JSON.stringify(displays.order)) {
+                        displays.order = order
+                        FileStore.write(displays.orderFile, JSON.stringify(order) + "\n")
+                    }
+                    displays.state = Logic.arrange(parsed.state, order)
                 }
                 if (done.keepError !== true)
                     displays.error = ""
@@ -252,5 +261,8 @@ QtObject {
         }
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        order = Logic.parseOrder(FileStore.exists(orderFile) ? FileStore.read(orderFile) : "")
+        refresh()
+    }
 }

@@ -61,6 +61,14 @@ function parsePending(value) {
     return { id: value.id, label: typeof value.label === "string" ? value.label : "", deadline: value.deadline }
 }
 
+// Where a monitor that's on sits on the desktop, its top left corner as { x, y }, or null
+function parsePosition(value) {
+    if (!isObject(value) || typeof value.x !== "number" || typeof value.y !== "number" || !isFinite(value.x)
+        || !isFinite(value.y))
+        return null
+    return { x: value.x, y: value.y }
+}
+
 // The helper's output as { ok, state, error }. A state is { layout, monitors, pending }, and each monitor
 // { id, name, connection, active, main, hmonitor, display }; hmonitor is the monitor's Windows handle (HMONITOR) as a
 // number, 0 when the monitor is off; display is the monitor's settings (see parseDisplay) or null
@@ -89,6 +97,8 @@ function parseState(text) {
             active: monitor.active === true,
             main: monitor.main === true,
             hmonitor: typeof monitor.hmonitor === "number" && isFinite(monitor.hmonitor) ? monitor.hmonitor : 0,
+            position: parsePosition(monitor.position),
+            alias: "",
             display: parseDisplay(monitor),
         })
     }
@@ -112,6 +122,78 @@ function errorText(errorOutput, fallback) {
         }
     }
     return fallback
+}
+
+// Monitors that are on, left to right as Windows' Display settings arranges them, then top to bottom
+function byPosition(state) {
+    return monitorsOf(state).filter(function (monitor) { return monitor.active && monitor.position !== null })
+        .sort(function (a, b) { return a.position.x - b.position.x || a.position.y - b.position.y })
+}
+
+// The monitors' ids in the order to show them, remembered between reads: it learns from the positions of the
+// monitors that are on whenever two or more are, so the order still holds while only one is on. A monitor that's
+// off keeps its place; monitors new to it go by position. remembered is the last order, an array of ids
+function rememberOrder(state, remembered) {
+    var order = Array.isArray(remembered)
+        ? remembered.filter(function (id) { return typeof id === "string" && id !== "" }) : []
+    var placed = byPosition(state).map(function (monitor) { return monitor.id })
+    if (placed.length < 2)
+        return order
+    var known = placed.every(function (id) { return order.indexOf(id) >= 0 })
+    if (!known)
+        return placed.concat(order.filter(function (id) { return placed.indexOf(id) < 0 }))
+    // The places the monitors that are on held, filled with them in their order now
+    var result = order.slice()
+    var next = 0
+    for (var i = 0; i < result.length; i++) {
+        if (placed.indexOf(result[i]) >= 0)
+            result[i] = placed[next++]
+    }
+    return result
+}
+
+// order.json's text as an array of ids, or [] when it's missing or broken: the order is then learned again
+function parseOrder(text) {
+    try {
+        var parsed = JSON.parse(text)
+        return Array.isArray(parsed) ? parsed.filter(function (id) { return typeof id === "string" && id !== "" }) : []
+    } catch (error) {
+        return []
+    }
+}
+
+// The state with its monitors in the remembered order. Those it doesn't know follow: on ones left to right, then
+// the rest as the helper listed them
+function arrange(state, order) {
+    if (!isObject(state))
+        return state
+    var ids = Array.isArray(order) ? order : []
+    var list = monitorsOf(state)
+    var placed = byPosition(state).map(function (monitor) { return monitor.id })
+    function rank(monitor) {
+        var known = ids.indexOf(monitor.id)
+        if (known >= 0)
+            return known
+        var position = placed.indexOf(monitor.id)
+        return ids.length + (position >= 0 ? position : placed.length + list.indexOf(monitor))
+    }
+    var sorted = list.slice().sort(function (a, b) { return rank(a) - rank(b) })
+    return { layout: state.layout, monitors: sorted, pending: state.pending }
+}
+
+// The state with each monitor's alias, from the aliases setting, { "monitor id": "name" }
+function withAliases(state, aliases) {
+    if (!isObject(state) || !isObject(aliases))
+        return state
+    var monitors = monitorsOf(state).map(function (monitor) {
+        var alias = aliases[monitor.id]
+        var copy = {}
+        for (var key in monitor)
+            copy[key] = monitor[key]
+        copy.alias = typeof alias === "string" ? alias.trim() : ""
+        return copy
+    })
+    return { layout: state.layout, monitors: monitors, pending: state.pending }
 }
 
 function monitorsOf(state) {
@@ -153,10 +235,19 @@ function mainMonitor(state) {
     return on.length > 0 ? on[0] : null
 }
 
-// The monitor's name, with its number when another connected monitor has the same name
+// The monitor's alias, or its name, with its number when another connected monitor has the same name. Monitors are
+// numbered from the left, as Windows' Display settings arranges them
 function displayName(state, monitor) {
+    if (typeof monitor.alias === "string" && monitor.alias !== "")
+        return monitor.alias
     var same = monitorsOf(state).filter(function (other) { return other.name === monitor.name }).length
     return same > 1 ? monitor.name + " (" + (indexOf(state, monitor.id) + 1) + ")" : monitor.name
+}
+
+// The tooltip on a monitor's card: what its number means, and its id, for the aliases setting
+function cardTip(state, monitor) {
+    return "Monitor " + (indexOf(state, monitor.id) + 1) + " from the left, as arranged in Windows' Display settings,"
+        + " which may number it differently.\nIts id, to give it an alias: " + monitor.id
 }
 
 // Under the monitor's name in the popup: its number, its connection, and whether it's the main display or off
@@ -193,13 +284,17 @@ function tiles(state) {
     if (list.length < 2)
         return []
     var result = [
-        { value: "extend", label: "Extended", screens: list.map(function () { return true }) },
-        { value: "clone", label: "Mirrored", screens: [true] },
+        { value: "extend", label: "Extended", title: "Extended", screens: list.map(function () { return true }) },
+        { value: "clone", label: "Mirrored", title: "Mirrored", screens: [true] },
     ]
     list.forEach(function (monitor) {
+        // A tile has room for little: the monitor's alias, or its number; its tooltip has the whole name
+        var short = typeof monitor.alias === "string" && monitor.alias !== "" ? monitor.alias
+            : String(indexOf(state, monitor.id) + 1)
         result.push({
             value: "only:" + monitor.id,
-            label: displayName(state, monitor) + " only",
+            label: short + " only",
+            title: displayName(state, monitor) + " only",
             screens: list.map(function (other) { return other.id === monitor.id }),
         })
     })
@@ -426,7 +521,8 @@ function settingError(label) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName,
+    module.exports = { parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName, rememberOrder,
+        arrange, withAliases, cardTip, parseOrder,
         subtitle, current, tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
         pendingState, iconShape, settingError, displayOf }

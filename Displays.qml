@@ -36,6 +36,9 @@ Item {
         property bool tooltip: true
         // Keys that open the popup, such as "alt+shift+d"; "" for none
         property string hotkey: ""
+        // Your own names for your monitors, by id, shown in place of Windows' names: ({ "DELA275-H6TNT84": "Desk" }).
+        // Hover over a monitor's card in the popup to see its id
+        property var aliases: ({})
         property color textColor: theme.colors.text
         // The bar icon's color while an error shows
         property color warningColor: theme.colors.warning
@@ -120,7 +123,7 @@ Item {
     // A click opens a popup, so the Taboret layout highlights it while the pointer is over it
     readonly property bool hoverHighlight: true
 
-    readonly property var displayState: DisplaysState.state
+    readonly property var displayState: Logic.withAliases(DisplaysState.state, settings.aliases)
     readonly property var monitors: Logic.monitorsOf(displayState)
     // The monitor cards' model: their ids, replaced only when monitors come or go. Each card reads its monitor from
     // the state by id, so a new read of the state (each second while a change waits for Keep) updates the cards in
@@ -496,7 +499,11 @@ Item {
                             enabled: DisplaysState.canChange || current
                             opacity: enabled ? 1 : 0.6
                             Accessible.role: Accessible.Button
-                            Accessible.name: modelData.label
+                            // The whole name: the tile has room only for a number or a short alias
+                            Accessible.name: modelData.title
+                            ToolTip.text: modelData.title
+                            ToolTip.visible: tileArea.containsMouse
+                            ToolTip.delay: 500
                             Accessible.onPressAction: root.choose(modelData.value)
 
                             // A small drawing of the monitors, the ones this layout turns on lit
@@ -619,6 +626,14 @@ Item {
                                         color: card.monitor.active ? root.settings.popupTextColor
                                             : root.settings.popupSecondaryTextColor
                                         font: root.settings.popupNameFont
+                                        // What the number means, and the id for the aliases setting
+                                        ToolTip.text: Logic.cardTip(root.displayState, card.monitor)
+                                        ToolTip.visible: nameHover.hovered
+                                        ToolTip.delay: 800
+
+                                        HoverHandler {
+                                            id: nameHover
+                                        }
                                     }
 
                                     Text {

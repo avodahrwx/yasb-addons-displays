@@ -938,6 +938,7 @@ function Read-Monitors {
         $name = [DisplayConfig]::GetTargetName($target.adapterId, $target.id)
         $activePath = @($active.Paths | Where-Object { (Get-Key $_.targetInfo) -eq $key }) | Select-Object -First 1
         $isMain = $false
+        $position = $null
         $handle = [int64]0
         $gdi = ''
         $hz = 0
@@ -950,6 +951,10 @@ function Read-Monitors {
             if ($index -lt $active.Modes.Count) {
                 $mode = $active.Modes[$index]
                 $isMain = $mode.infoType -eq [DisplayConfig]::MODE_SOURCE -and $mode.positionX -eq 0 -and $mode.positionY -eq 0
+                # Where it sits on the desktop, as Windows' Display settings arranges it: the widget orders by this
+                if ($mode.infoType -eq [DisplayConfig]::MODE_SOURCE) {
+                    $position = [ordered]@{ x = [int]$mode.positionX; y = [int]$mode.positionY }
+                }
             }
         }
         [pscustomobject]@{
@@ -958,6 +963,7 @@ function Read-Monitors {
             Connection = Get-Connection $target.outputTechnology
             Active     = $null -ne $activePath
             Main       = $isMain
+            Position   = $position
             Handle     = $handle
             Gdi        = $gdi
             Hz         = $hz
@@ -1039,6 +1045,7 @@ function Get-State {
         monitors = @($monitors | ForEach-Object {
                 $entry = [ordered]@{ id = $_.Id; name = $_.Name; connection = $_.Connection; active = $_.Active; main = $_.Main
                     hmonitor = $_.Handle }
+                if ($null -ne $_.Position) { $entry['position'] = $_.Position }
                 if ($_.Active -and $_.Gdi -ne '') {
                     # One monitor Windows can't read right now (a mode change in progress) loses its display fields
                     # instead of turning the whole state into an error

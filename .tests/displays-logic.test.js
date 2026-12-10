@@ -26,7 +26,8 @@ test("parseState reads the helper's output and fills in what's missing", () => {
     const parsed = logic.parseState(text)
     assert.equal(parsed.ok, true)
     assert.deepEqual(parsed.state, { layout: "extend",
-        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0, display: null }], pending: null })
+        monitors: [{ id: "A-1", name: "Monitor 1", connection: "", active: true, main: true, hmonitor: 0, position: null,
+            alias: "", display: null }], pending: null })
 })
 
 test("parseState reads the pending change", () => {
@@ -73,10 +74,10 @@ test("errorText finds the helper's message in its error output", () => {
 
 test("tiles: Extended, Mirrored, then each monitor alone", () => {
     assert.deepEqual(logic.tiles(extended), [
-        { value: "extend", label: "Extended", screens: [true, true] },
-        { value: "clone", label: "Mirrored", screens: [true] },
-        { value: "only:DEL4321-SERIAL1", label: "DELL S2725QS only", screens: [true, false] },
-        { value: "only:GSM5B7F-SERIAL2", label: "LG ULTRAGEAR only", screens: [false, true] },
+        { value: "extend", label: "Extended", title: "Extended", screens: [true, true] },
+        { value: "clone", label: "Mirrored", title: "Mirrored", screens: [true] },
+        { value: "only:DEL4321-SERIAL1", label: "1 only", title: "DELL S2725QS only", screens: [true, false] },
+        { value: "only:GSM5B7F-SERIAL2", label: "2 only", title: "LG ULTRAGEAR only", screens: [false, true] },
     ])
     assert.equal(logic.tiles(threePartial).length, 5)
     assert.deepEqual(logic.tiles(one), [])
@@ -313,4 +314,92 @@ test("refusalIsQuiet is true only when the change had already ended", () => {
     assert.equal(logic.refusalIsQuiet('{"error":"Another program has the display settings file open; try again"}'), false)
     assert.equal(logic.refusalIsQuiet(""), false)
     assert.equal(logic.refusalIsQuiet(undefined), false)
+})
+
+// Two monitors of the same model, which the helper lists in the reverse of where they sit, as on amnweb's desk
+function twinDells(leftOn, rightOn) {
+    const monitors = [
+        { id: "DEL-B", name: "DELL U2723QE", connection: "DisplayPort", active: rightOn, main: false,
+          position: rightOn ? { x: 2560, y: 0 } : null },
+        { id: "DEL-A", name: "DELL U2723QE", connection: "DisplayPort", active: leftOn, main: true,
+          position: leftOn ? { x: 0, y: 0 } : null },
+    ]
+    return logic.parseState(JSON.stringify({ layout: leftOn && rightOn ? "extend" : "single", monitors })).state
+}
+
+test("monitors go left to right as Windows' Display settings arranges them", () => {
+    const state = twinDells(true, true)
+    const order = logic.rememberOrder(state, [])
+    assert.deepEqual(order, ["DEL-A", "DEL-B"])
+    const arranged = logic.arrange(state, order)
+    assert.deepEqual(arranged.monitors.map(monitor => monitor.id), ["DEL-A", "DEL-B"])
+    assert.equal(logic.displayName(arranged, arranged.monitors[0]), "DELL U2723QE (1)")
+    assert.equal(logic.displayName(arranged, arranged.monitors[1]), "DELL U2723QE (2)")
+})
+
+test("the order holds while only one monitor is on", () => {
+    const order = logic.rememberOrder(twinDells(true, true), [])
+    const rightOnly = twinDells(false, true)
+    assert.deepEqual(logic.rememberOrder(rightOnly, order), order)
+    const arranged = logic.arrange(rightOnly, logic.rememberOrder(rightOnly, order))
+    assert.deepEqual(arranged.monitors.map(monitor => monitor.id), ["DEL-A", "DEL-B"])
+    // The tile for the right monitor lights the right screen in its drawing
+    const tile = logic.tiles(arranged).find(entry => entry.value === "only:DEL-B")
+    assert.deepEqual(tile.screens, [false, true])
+    assert.equal(tile.label, "2 only")
+    assert.equal(tile.title, "DELL U2723QE (2) only")
+})
+
+test("a monitor that's off keeps its place among the others", () => {
+    const three = on => logic.parseState(JSON.stringify({ layout: "extend", monitors: [
+        { id: "L", name: "Left", active: true, position: { x: -1920, y: 0 } },
+        { id: "M", name: "Middle", active: on, position: on ? { x: 0, y: 0 } : null },
+        { id: "R", name: "Right", active: true, position: { x: 2560, y: 0 } },
+    ] })).state
+    const order = logic.rememberOrder(three(true), [])
+    assert.deepEqual(order, ["L", "M", "R"])
+    assert.deepEqual(logic.rememberOrder(three(false), order), ["L", "M", "R"])
+    // Swapped in Windows' settings while the middle one is off: the two that are on trade places around it
+    const swapped = logic.parseState(JSON.stringify({ layout: "extend", monitors: [
+        { id: "L", name: "Left", active: true, position: { x: 2560, y: 0 } },
+        { id: "M", name: "Middle", active: false },
+        { id: "R", name: "Right", active: true, position: { x: -1920, y: 0 } },
+    ] })).state
+    assert.deepEqual(logic.rememberOrder(swapped, order), ["R", "M", "L"])
+})
+
+test("monitors the order doesn't know follow, on ones left to right", () => {
+    const state = logic.parseState(JSON.stringify({ layout: "extend", monitors: [
+        { id: "X", name: "X", active: false },
+        { id: "B", name: "B", active: true, position: { x: 1920, y: 0 } },
+        { id: "A", name: "A", active: true, position: { x: 0, y: 0 } },
+    ] })).state
+    assert.deepEqual(logic.arrange(state, []).monitors.map(monitor => monitor.id), ["A", "B", "X"])
+    assert.deepEqual(logic.arrange(state, ["B"]).monitors.map(monitor => monitor.id), ["B", "A", "X"])
+})
+
+test("an alias replaces the monitor's name, and shows on its tile", () => {
+    const state = logic.withAliases(logic.arrange(twinDells(true, true), ["DEL-A", "DEL-B"]),
+        { "DEL-B": "  Desk  ", "DEL-A": 7 })
+    assert.equal(logic.displayName(state, state.monitors[1]), "Desk")
+    assert.equal(logic.displayName(state, state.monitors[0]), "DELL U2723QE (1)")
+    const tile = logic.tiles(state).find(entry => entry.value === "only:DEL-B")
+    assert.equal(tile.label, "Desk only")
+    assert.equal(logic.label(state, "only:DEL-B"), "Desk only")
+    assert.match(logic.cardTip(state, state.monitors[1]), /Monitor 2 from the left[\s\S]*DEL-B/)
+})
+
+test("a position that isn't two numbers is ignored", () => {
+    const state = logic.parseState(JSON.stringify({ layout: "single", monitors: [
+        { id: "A", name: "A", active: true, position: { x: "0", y: 0 } },
+    ] })).state
+    assert.equal(state.monitors[0].position, null)
+})
+
+test("parseOrder reads order.json, and starts over from a broken one", () => {
+    assert.deepEqual(logic.parseOrder('["A", "B"]\n'), ["A", "B"])
+    assert.deepEqual(logic.parseOrder('["A", 3, ""]'), ["A"])
+    assert.deepEqual(logic.parseOrder("{ broken"), [])
+    assert.deepEqual(logic.parseOrder(""), [])
+    assert.deepEqual(logic.parseOrder('{"A": 1}'), [])
 })
