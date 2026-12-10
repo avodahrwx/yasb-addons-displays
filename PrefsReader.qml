@@ -9,7 +9,7 @@
 //     function prefsReload() { stored.reload() }
 //
 // The file is %LOCALAPPDATA%\YASB\data\avodahrwx.prefs\<config id>.json, where the config id is the id in the config
-// folder's manifest.json, or "config" without one. Check each value before you use it: the file can be edited by hand.
+// folder's manifest.json, such as john.myconfig, or "config" when there's none that YASB would accept. Check each value before you use it: the file can be edited by hand.
 pragma ComponentBehavior: Bound
 
 import QtQml
@@ -38,7 +38,8 @@ QtObject {
         if (FileStore.exists("manifest.json")) {
             try {
                 const manifest = JSON.parse(FileStore.read("manifest.json"))
-                if (typeof manifest?.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(manifest.id))
+                // YASB's own rule for an id: login.name in lower case. Any other id counts as none
+                if (typeof manifest?.id === "string" && /^[a-z0-9-]+\.[a-z][a-z0-9]*$/.test(manifest.id))
                     return manifest.id
             } catch (error) {
                 // A broken manifest leaves the config id as "config"
