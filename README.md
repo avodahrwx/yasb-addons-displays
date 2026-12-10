@@ -43,7 +43,7 @@ With a single monitor there are no layout tiles and the right click does nothing
 
 With [Prefs](https://github.com/avodahrwx/yasb-addons-prefs) on your bar, its panel lists two Displays settings: **Right click switches between** and **and**. Each offers Extended, Mirrored, Main display only, and each connected monitor alone. **Main display only** follows whichever monitor is the main display.
 
-Without Prefs, the right click swaps between Extended and the main display alone. If a monitor you picked isn't connected, the right click uses that pair too, and the tooltip says so.
+Until you pick a pair in Prefs, the right click swaps between Extended and the main display alone. A pair you picked stays, even if you later take Prefs off your bar. If a monitor you picked isn't connected, the right click uses that pair too, and the tooltip says so.
 
 ## Display settings
 

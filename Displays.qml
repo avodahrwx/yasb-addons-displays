@@ -102,9 +102,18 @@ Item {
     }
     readonly property string edge: bar.edge
 
-    // This widget's section of the config's settings file, which Prefs fills in when the bar starts and after each Apply
+    // This widget's section of the config's settings file, read through PrefsReader so it applies on a bar without
+    // Prefs too. Prefs calls prefsReload() after each Apply
     readonly property string prefsId: "avodahrwx.displays"
-    property var prefsValues: ({})
+    readonly property PrefsReader stored: PrefsReader {
+        addon: root.prefsId
+    }
+    readonly property var prefsValues: stored.values
+
+    // Prefs calls this after it saves the settings file
+    function prefsReload() {
+        stored.reload()
+    }
     // The right click's pair, as the Prefs panel shows it
     readonly property string prefsTitle: qsTr("Displays")
     readonly property var prefsItems: Logic.prefsItems(DisplaysState.state)
