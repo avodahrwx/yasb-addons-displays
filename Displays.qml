@@ -491,7 +491,10 @@ Item {
                             color: current ? root.settings.tileCurrentColor
                                 : tileArea.containsMouse ? Qt.tint(root.settings.tileColor, root.settings.popupHoverColor)
                                 : root.settings.tileColor
-                            opacity: !DisplaysState.canChange && !current ? 0.6 : 1
+                            // While a change waits for Keep, the other layouts can't be chosen: disabled, so screen
+                            // readers say so, and faded
+                            enabled: DisplaysState.canChange || current
+                            opacity: enabled ? 1 : 0.6
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label
                             Accessible.onPressAction: root.choose(modelData.value)
@@ -586,10 +589,11 @@ Item {
                         Layout.topMargin: 6
                         implicitHeight: cardContent.implicitHeight + 20
                         radius: root.settings.itemRadius
-                        color: root.settings.cardColor
+                        // A monitor that's off has only an outline, and its name in the secondary text color: still
+                        // readable, but plainly the lesser card. Fading the whole card made its text too faint
+                        color: monitor.active ? root.settings.cardColor : "transparent"
                         border.width: 1
                         border.color: root.settings.cardBorderColor
-                        opacity: monitor.active ? 1 : 0.6
 
                         ColumnLayout {
                             id: cardContent
@@ -612,7 +616,8 @@ Item {
                                         text: Logic.displayName(root.displayState, card.monitor)
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
-                                        color: root.settings.popupTextColor
+                                        color: card.monitor.active ? root.settings.popupTextColor
+                                            : root.settings.popupSecondaryTextColor
                                         font: root.settings.popupNameFont
                                     }
 
