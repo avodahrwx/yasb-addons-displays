@@ -1,7 +1,7 @@
 """Writes the fixtures and yasb-render cases for Displays. Run it again before each run: the pending change's
 deadline is relative to now.
 
-    python render-tests/make-cases.py
+    python .render-tests/make-cases.py
 """
 import json, shutil, time
 from pathlib import Path
