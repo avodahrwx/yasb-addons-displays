@@ -3,6 +3,6 @@
   "type": "widget",
   "title": "Displays: layouts and display settings",
   "description": "Switch layouts from the bar, and set each monitor's brightness and contrast, resolution, refresh rate, HDR, orientation and main display",
-  "version": 2,
-  "released": "2026-12-06"
+  "version": 3,
+  "released": "2026-12-09"
 }
