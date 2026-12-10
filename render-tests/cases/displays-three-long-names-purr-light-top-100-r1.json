@@ -1,0 +1,22 @@
+{
+  "name": "displays-three-long-names-purr-light-top-100-r1",
+  "situation": "Three monitors with long names",
+  "addons": {
+    "avodahrwx.displays": "../..",
+    "avodahrwx.purrlescence": "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
+  },
+  "widgets": [
+    "avodahrwx.displays"
+  ],
+  "open": "avodahrwx.displays",
+  "theme": "avodahrwx.purrlescence",
+  "scheme": "light",
+  "edge": "top",
+  "scale": 1,
+  "revision": 1,
+  "replace": {
+    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1",
+    "avodahrwx.displays/fake-output.json": "../fixtures/three-long-names.json"
+  },
+  "wait": 3000
+}

@@ -1,0 +1,36 @@
+{
+  "name": "displays-aliases-default-dark-top-100-r1",
+  "situation": "Two monitors with aliases",
+  "addons": {
+    "avodahrwx.displays": "../.."
+  },
+  "widgets": [
+    "avodahrwx.displays"
+  ],
+  "open": "avodahrwx.displays",
+  "theme": "default",
+  "scheme": "dark",
+  "edge": "top",
+  "scale": 1,
+  "revision": 1,
+  "replace": {
+    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1",
+    "avodahrwx.displays/fake-output.json": "../fixtures/two.json"
+  },
+  "wait": 3000,
+  "settings": {
+    "avodahrwx.displays": {
+      "aliases": {
+        "CTS1A2B-0001": "Desk",
+        "FAB9C8D-0002": "Games"
+      }
+    }
+  },
+  "expect": [
+    {
+      "widget": "avodahrwx.displays",
+      "eval": "displayState.monitors.map(m => m.alias).join(',')",
+      "equals": "Desk,Games"
+    }
+  ]
+}

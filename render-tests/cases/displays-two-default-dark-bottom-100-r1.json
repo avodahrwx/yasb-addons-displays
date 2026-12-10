@@ -1,0 +1,21 @@
+{
+  "name": "displays-two-default-dark-bottom-100-r1",
+  "situation": "Two monitors",
+  "addons": {
+    "avodahrwx.displays": "../.."
+  },
+  "widgets": [
+    "avodahrwx.displays"
+  ],
+  "open": "avodahrwx.displays",
+  "theme": "default",
+  "scheme": "dark",
+  "edge": "bottom",
+  "scale": 1,
+  "revision": 1,
+  "replace": {
+    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1",
+    "avodahrwx.displays/fake-output.json": "../fixtures/two.json"
+  },
+  "wait": 3000
+}
