@@ -103,8 +103,8 @@ Item {
     readonly property string edge: bar.edge
 
     // This widget's section of the config's settings file, which Prefs fills in when the bar starts and after each Apply
-    readonly property string settingsId: "avodahrwx.displays"
-    property var userSettings: ({})
+    readonly property string prefsId: "avodahrwx.displays"
+    property var prefsValues: ({})
     // The right click's pair, as the Prefs panel shows it
     readonly property string prefsTitle: qsTr("Displays")
     readonly property var prefsItems: Logic.prefsItems(DisplaysState.state)
@@ -127,8 +127,8 @@ Item {
     readonly property int activeCount: Logic.activeMonitors(displayState).length
     readonly property var tiles: Logic.tiles(displayState)
     readonly property string currentLayout: Logic.current(displayState)
-    readonly property var swapPair: Logic.swapPair(displayState, userSettings.swapFirst, userSettings.swapSecond)
-    readonly property var swap: Logic.swapTarget(displayState, userSettings.swapFirst, userSettings.swapSecond)
+    readonly property var swapPair: Logic.swapPair(displayState, prefsValues.swapFirst, prefsValues.swapSecond)
+    readonly property var swap: Logic.swapTarget(displayState, prefsValues.swapFirst, prefsValues.swapSecond)
     readonly property string glyph: Logic.iconFor(displayState, settings.icons, DisplaysState.error)
     readonly property color iconColor: DisplaysState.error !== "" ? settings.warningColor : settings.textColor
 
