@@ -2,7 +2,7 @@
 
 A YASB 3 widget for your monitors. Its icon shows the display layout in use. A left click opens a popup where you switch between Extended, Mirrored and one monitor alone, as Win+P does, and set each monitor's brightness, contrast, resolution, refresh rate, HDR and orientation. A right click swaps between two layouts you pick, such as your everyday Extended layout and one monitor for gaming.
 
-![The Displays popup: layout buttons for Extended, Mirrored and each monitor alone, with Extended selected, then two monitors with brightness and contrast sliders, the first one's display settings open to show resolution, refresh rate, HDR and orientation](.github/media/displays.png)
+![The Displays popup open below its icon on the bar: layout buttons for Extended, Mirrored and each of two monitors alone, with Extended selected, then a card for each monitor, the main display's settings open to show its resolution, refresh rate, HDR and orientation](.github/media/displays.png)
 
 ## Requirements
 
