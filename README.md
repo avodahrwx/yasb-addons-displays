@@ -1,6 +1,8 @@
 # Displays
 
-A YASB 3 widget for your monitors. Its icon shows the display layout in use. A left click opens a popup where you switch between Extended, Mirrored and one monitor alone, as Win+P does, and set each monitor's brightness, contrast, resolution, refresh rate, HDR and orientation. A right click swaps between two layouts you pick, such as your everyday Extended layout and one monitor for gaming.
+Displays is a widget for the [YASB](https://github.com/amnweb/yasb) 3 status bar on Windows. It switches your monitor layout the way Win+P does, and sets each monitor's brightness, resolution and more, right from the bar.
+
+Its icon shows the display layout in use. A left click opens a popup where you switch between Extended, Mirrored and one monitor alone, and set each monitor's brightness, contrast, resolution, refresh rate, HDR and orientation. A right click swaps between two layouts you pick, such as your everyday Extended layout and one monitor for gaming.
 
 ![The Displays popup open below its icon on the bar: layout buttons for Extended, Mirrored and each of two monitors alone, with Extended selected, then a card for each monitor, the main display's settings open to show its resolution, refresh rate, HDR and orientation](.github/media/displays.png)
 
@@ -104,12 +106,15 @@ The order is kept in `order.json` in the same data folder. Each monitor is known
 - [YASB](https://github.com/amnweb/yasb): the status bar for Windows that these addons run on.
 - [yasb-addons](https://github.com/amnweb/yasb-addons): the official collection of YASB addons.
 
-### My Custom Themes & Addons
+### My other YASB projects
 
 - [Catelier](https://github.com/avodahrwx/catelier): a Catppuccin bar for YASB 3, with its Purrlescence theme, Taboret layout and widgets for komorebi and GlazeWM. It comes with Prefs, Displays, Drives and Tasks.
 - [Prefs](https://github.com/avodahrwx/yasb-addons-prefs): one settings panel for your theme, layout and widgets, kept in a file that updates never touch.
 - [Drives](https://github.com/avodahrwx/yasb-addons-drives): how full your drives are and how healthy each disk is.
 - [Tasks](https://github.com/avodahrwx/yasb-addons-tasks): your TickTick or Todoist tasks on the bar.
+- [yasb-uxlint](https://github.com/avodahrwx/yasb-uxlint): renders an addon in other themes, in light and dark mode, on every bar edge and at every display scale, and flags what its users would run into, such as faint text or a popup off the screen.
+
+My other projects are on [my GitHub profile](https://github.com/avodahrwx).
 
 ## License
 
