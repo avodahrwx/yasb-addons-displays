@@ -8,12 +8,9 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 FIX, CASES = HERE / "fixtures", HERE / "cases"
-# The yasb-uxlint skill's stand-in script, from a clone of yasb-uxlint beside this repository (yasb-addons-battery
-# was its folder's old name)
+# The yasb-uxlint skill's stand-in script, from a clone of yasb-uxlint beside this repository
 PROJECTS = HERE.resolve().parents[1]
-PRINT_JSON = next((folder / "plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1").as_posix()
-                  for folder in (PROJECTS / "yasb-uxlint", PROJECTS / "yasb-addons-battery")
-                  if (folder / "plugins/uxlint").is_dir())
+PRINT_JSON = (PROJECTS / "yasb-uxlint/plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1").as_posix()
 THEME = "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
 for folder in (FIX, CASES):
     shutil.rmtree(folder, ignore_errors=True)
@@ -53,7 +50,8 @@ for name, state in STATES.items():
 WORDS = {"two": "Two monitors", "one": "One monitor", "one-off": "Two monitors, one turned off",
          "twins": "Two identical monitors, the right one listed first",
          "three-long-names": "Three monitors with long names", "pending": "A change waiting for Keep or Revert",
-         "aliases": "Two monitors with aliases"}
+         "aliases": "Two monitors with aliases",
+         "renaming": "Renaming a monitor, its name field open"}
 
 def case(state, theme="default", scheme="dark", edge="top", scale=1, revision=1, situation=None, **extra):
     tag = "default" if theme == "default" else "purr"
@@ -81,7 +79,14 @@ for state in ("one", "one-off", "twins", "three-long-names", "pending"):
     case(state)
     case(state, theme="purr", scheme="light")
 case("two", situation="aliases",
-     settings={"avodahrwx.displays": {"aliases": {"CTS1A2B-0001": "Desk", "FAB9C8D-0002": "Games"}}},
+     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
      expect=[{"widget": "avodahrwx.displays", "eval": "displayState.monitors.map(m => m.alias).join(',')",
               "equals": "Desk,Games"}])
+case("two", situation="renaming",
+     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
+     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}],
+     expect=[{"widget": "avodahrwx.displays", "eval": "renaming", "equals": "FAB9C8D-0002"}])
+case("two", theme="purr", scheme="light", situation="renaming",
+     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
+     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}])
 print(len(list(CASES.glob("*.json"))), "cases")

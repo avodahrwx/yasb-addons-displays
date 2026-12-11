@@ -7,8 +7,7 @@
   remembers the order while only one monitor is on.
 - Each layout tile shows the monitor's number instead of its name, which was often cut off. Point at a tile to see the
   full name.
-- New `aliases` setting: give your monitors your own names, such as "Desk" or "Games". Point at a monitor's name in the
-  popup to see the id to use.
+- Give your monitors your own names, such as "Desk" or "Games": right-click a monitor's tile or name in the popup.
 - While a change waits for Keep or Revert, the other layout tiles are disabled, and screen readers say so.
 - A monitor that's off is shown with an outline instead of being faded, so its name stays readable.
 - The layout tiles work from the keyboard: Tab moves between them, with a ring on the one you're on, and Enter or

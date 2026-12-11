@@ -76,8 +76,8 @@ test("tiles: Extended, Mirrored, then each monitor alone", () => {
     assert.deepEqual(logic.tiles(extended), [
         { value: "extend", label: "Extended", title: "Extended", screens: [true, true] },
         { value: "clone", label: "Mirrored", title: "Mirrored", screens: [true] },
-        { value: "only:DEL4321-SERIAL1", label: "1 only", title: "DELL S2725QS only", screens: [true, false] },
-        { value: "only:GSM5B7F-SERIAL2", label: "2 only", title: "LG ULTRAGEAR only", screens: [false, true] },
+        { value: "only:DEL4321-SERIAL1", label: "1 only", title: "DELL S2725QS only", monitor: "DEL4321-SERIAL1", screens: [true, false] },
+        { value: "only:GSM5B7F-SERIAL2", label: "2 only", title: "LG ULTRAGEAR only", monitor: "GSM5B7F-SERIAL2", screens: [false, true] },
     ])
     assert.equal(logic.tiles(threePartial).length, 5)
     assert.deepEqual(logic.tiles(one), [])
@@ -386,7 +386,8 @@ test("an alias replaces the monitor's name, and shows on its tile", () => {
     const tile = logic.tiles(state).find(entry => entry.value === "only:DEL-B")
     assert.equal(tile.label, "Desk only")
     assert.equal(logic.label(state, "only:DEL-B"), "Desk only")
-    assert.match(logic.cardTip(state, state.monitors[1]), /Monitor 2 from the left[\s\S]*DEL-B/)
+    assert.match(logic.cardTip(state, state.monitors[1]), /Monitor 2 from the left[\s\S]*Right-click to rename/)
+    assert.equal(tile.monitor, "DEL-B")
 })
 
 test("a position that isn't two numbers is ignored", () => {
@@ -394,6 +395,21 @@ test("a position that isn't two numbers is ignored", () => {
         { id: "A", name: "A", active: true, position: { x: "0", y: 0 } },
     ] })).state
     assert.equal(state.monitors[0].position, null)
+})
+
+test("parseAliases reads aliases.json, keeping only names", () => {
+    assert.deepEqual(logic.parseAliases('{"A": " Desk ", "B": "", "C": 3, "D": "   "}'), { A: "Desk" })
+    assert.deepEqual(logic.parseAliases("{ broken"), {})
+    assert.deepEqual(logic.parseAliases(""), {})
+    assert.deepEqual(logic.parseAliases('["A"]'), {})
+})
+
+test("setAlias sets a name, and an empty one removes it, without changing the old object", () => {
+    const before = { A: "Desk" }
+    assert.deepEqual(logic.setAlias(before, "B", "  Games "), { A: "Desk", B: "Games" })
+    assert.deepEqual(logic.setAlias(before, "A", "   "), {})
+    assert.deepEqual(before, { A: "Desk" })
+    assert.deepEqual(logic.setAlias(null, "A", "Desk"), { A: "Desk" })
 })
 
 test("parseOrder reads order.json, and starts over from a broken one", () => {

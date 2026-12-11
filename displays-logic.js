@@ -162,6 +162,39 @@ function parseOrder(text) {
     }
 }
 
+// The names you gave your monitors, from aliases.json in the data folder: { "monitor id": "name" }. Names that aren't
+// text, or are only spaces, are dropped, and a broken file starts over
+function parseAliases(text) {
+    try {
+        var parsed = JSON.parse(text)
+        if (!isObject(parsed) || Array.isArray(parsed))
+            return {}
+        var result = {}
+        for (var id in parsed) {
+            if (typeof parsed[id] === "string" && parsed[id].trim() !== "")
+                result[id] = parsed[id].trim()
+        }
+        return result
+    } catch (error) {
+        return {}
+    }
+}
+
+// The aliases with one monitor's name set, or removed when the name is empty, as a new object
+function setAlias(aliases, id, name) {
+    var result = {}
+    if (isObject(aliases)) {
+        for (var key in aliases)
+            result[key] = aliases[key]
+    }
+    var trimmed = typeof name === "string" ? name.trim() : ""
+    if (trimmed === "")
+        delete result[id]
+    else
+        result[id] = trimmed
+    return result
+}
+
 // The state with its monitors in the remembered order. Those it doesn't know follow: on ones left to right, then
 // the rest as the helper listed them
 function arrange(state, order) {
@@ -181,7 +214,7 @@ function arrange(state, order) {
     return { layout: state.layout, monitors: sorted, pending: state.pending }
 }
 
-// The state with each monitor's alias, from the aliases setting, { "monitor id": "name" }
+// The state with each monitor's alias, from aliases.json, { "monitor id": "name" }
 function withAliases(state, aliases) {
     if (!isObject(state) || !isObject(aliases))
         return state
@@ -244,10 +277,10 @@ function displayName(state, monitor) {
     return same > 1 ? monitor.name + " (" + (indexOf(state, monitor.id) + 1) + ")" : monitor.name
 }
 
-// The tooltip on a monitor's card: what its number means, and its id, for the aliases setting
+// The tooltip on a monitor's name: what its number means, and how to rename it
 function cardTip(state, monitor) {
     return "Monitor " + (indexOf(state, monitor.id) + 1) + " from the left, as arranged in Windows' Display settings,"
-        + " which may number it differently.\nIts id, to give it an alias: " + monitor.id
+        + " which may number it differently.\nRight-click to rename"
 }
 
 // Under the monitor's name in the popup: its number, its connection, and whether it's the main display or off
@@ -295,6 +328,7 @@ function tiles(state) {
             value: "only:" + monitor.id,
             label: short + " only",
             title: displayName(state, monitor) + " only",
+            monitor: monitor.id,
             screens: list.map(function (other) { return other.id === monitor.id }),
         })
     })
@@ -522,7 +556,7 @@ function settingError(label) {
 
 if (typeof module !== "undefined")
     module.exports = { parseState, errorText, refusalIsQuiet, monitorsOf, activeMonitors, displayName, rememberOrder,
-        arrange, withAliases, cardTip, parseOrder,
+        arrange, withAliases, parseAliases, setAlias, cardTip, parseOrder,
         subtitle, current, tiles, label, layoutName, swapPair, swapTarget, prefsItems, customLayout, iconFor, tooltip, switchError,
         resolutionLabel, modeTable, rateLabel, rateFor, modeLabel, orientations, orientationLabel, controlsFor,
         pendingState, iconShape, settingError, displayOf }

@@ -36,9 +36,6 @@ Item {
         property bool tooltip: true
         // Keys that open the popup, such as "alt+shift+d"; "" for none
         property string hotkey: ""
-        // Your own names for your monitors, by id, shown in place of Windows' names: ({ "DELA275-H6TNT84": "Desk" }).
-        // Hover over a monitor's card in the popup to see its id
-        property var aliases: ({})
         property color textColor: theme.colors.text
         // The bar icon's color while an error shows
         property color warningColor: theme.colors.warning
@@ -119,11 +116,12 @@ Item {
     }
     // The right click's pair, as the Prefs panel shows it
     readonly property string prefsTitle: qsTr("Displays")
-    readonly property var prefsItems: Logic.prefsItems(DisplaysState.state)
+    readonly property var prefsItems: Logic.prefsItems(displayState)
     // A click opens a popup, so the Taboret layout highlights it while the pointer is over it
     readonly property bool hoverHighlight: true
 
-    readonly property var displayState: Logic.withAliases(DisplaysState.state, settings.aliases)
+    // The state with the names you gave your monitors, which a right click on a monitor's tile or name changes
+    readonly property var displayState: Logic.withAliases(DisplaysState.state, DisplaysState.aliases)
     readonly property var monitors: Logic.monitorsOf(displayState)
     // The monitor cards' model: their ids, replaced only when monitors come or go. Each card reads its monitor from
     // the state by id, so a new read of the state (each second while a change waits for Keep) updates the cards in
@@ -137,6 +135,8 @@ Item {
             cardIds = ids
     }
     readonly property int activeCount: Logic.activeMonitors(displayState).length
+    // The id of the monitor whose card shows the rename field, or ""
+    property string renaming: ""
     readonly property var tiles: Logic.tiles(displayState)
     readonly property string currentLayout: Logic.current(displayState)
     readonly property var swapPair: Logic.swapPair(displayState, prefsValues.swapFirst, prefsValues.swapSecond)
@@ -167,6 +167,16 @@ Item {
         DisplaysState.refresh()
         placePopup()
         popup.open()
+    }
+
+    // Opens the rename field in the monitor's card, which takes the keyboard
+    function startRename(id: string) {
+        renaming = id
+    }
+
+    // Shift+F10 or the Menu key, Windows' keys for what a right click does
+    function isMenuKey(event: var): bool {
+        return event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))
     }
 
     function choose(layout: string) {
@@ -391,8 +401,10 @@ Item {
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: root.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
             root.setCounted(visible)
-            if (!visible)
+            if (!visible) {
                 reveal = 0
+                root.renaming = ""
+            }
         }
 
         Rectangle {
@@ -505,13 +517,22 @@ Item {
                             Accessible.role: Accessible.Button
                             // The whole name: the tile has room only for a number or a short alias
                             Accessible.name: modelData.title
-                            ToolTip.text: modelData.title
+                            Accessible.description: modelData.monitor ? qsTr("Shift+F10 renames the monitor") : ""
+                            // A monitor's tile says how to give the monitor your own name
+                            ToolTip.text: modelData.monitor ? modelData.title + "\n" + qsTr("Right-click to rename")
+                                : modelData.title
                             ToolTip.visible: tileArea.containsMouse
                             ToolTip.delay: 500
                             Accessible.onPressAction: root.choose(modelData.value)
                             activeFocusOnTab: true
                             Keys.onReturnPressed: root.choose(modelData.value)
                             Keys.onSpacePressed: root.choose(modelData.value)
+                            Keys.onPressed: event => {
+                                if (modelData.monitor && root.isMenuKey(event)) {
+                                    root.startRename(modelData.monitor)
+                                    event.accepted = true
+                                }
+                            }
 
                             // A small drawing of the monitors, the ones this layout turns on lit
                             Row {
@@ -574,7 +595,15 @@ Item {
                                 hoverEnabled: true
                                 enabled: DisplaysState.canChange
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.choose(tile.modelData.value)
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        if (tile.modelData.monitor)
+                                            root.startRename(tile.modelData.monitor)
+                                    } else {
+                                        root.choose(tile.modelData.value)
+                                    }
+                                }
                             }
                         }
                     }
@@ -626,6 +655,8 @@ Item {
                                     spacing: 0
 
                                     Text {
+                                        id: cardName
+
                                         Layout.fillWidth: true
                                         text: Logic.displayName(root.displayState, card.monitor)
                                         textFormat: Text.PlainText
@@ -633,13 +664,41 @@ Item {
                                         color: card.monitor.active ? root.settings.popupTextColor
                                             : root.settings.popupSecondaryTextColor
                                         font: root.settings.popupNameFont
-                                        // What the number means, and the id for the aliases setting
+                                        // What the number means, and how to rename the monitor
                                         ToolTip.text: Logic.cardTip(root.displayState, card.monitor)
                                         ToolTip.visible: nameHover.hovered
                                         ToolTip.delay: 800
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Rename %1").arg(text)
+                                        Accessible.onPressAction: root.startRename(card.modelData)
+                                        Keys.onReturnPressed: root.startRename(card.modelData)
+                                        Keys.onSpacePressed: root.startRename(card.modelData)
+                                        Keys.onPressed: event => {
+                                            if (root.isMenuKey(event)) {
+                                                root.startRename(card.modelData)
+                                                event.accepted = true
+                                            }
+                                        }
 
                                         HoverHandler {
                                             id: nameHover
+                                        }
+
+                                        // A line under the name while the keyboard is on it, as the name is a button
+                                        // that renames the monitor
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.bottom: parent.bottom
+                                            width: Math.min(parent.width, parent.contentWidth)
+                                            height: 1.5
+                                            visible: parent.activeFocus
+                                            color: parent.color
+                                        }
+
+                                        TapHandler {
+                                            acceptedButtons: Qt.RightButton
+                                            onTapped: root.startRename(card.modelData)
                                         }
                                     }
 
@@ -666,6 +725,81 @@ Item {
                                             monitorSwitch.checked))
                                         // The state the helper reads back decides, not the click
                                         monitorSwitch.checked = Qt.binding(() => card.monitor.active)
+                                    }
+                                }
+                            }
+
+                            // Your own name for the monitor, opened by a right click on its tile or name. Enter saves,
+                            // Escape puts the field away without closing the popup
+                            ColumnLayout {
+                                id: renameRow
+
+                                readonly property bool open: root.renaming === card.modelData
+
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+                                visible: open
+                                spacing: 6
+                                onOpenChanged: {
+                                    if (open) {
+                                        renameField.text = card.monitor.alias ?? ""
+                                        renameField.selectAll()
+                                        Qt.callLater(() => renameField.forceActiveFocus())
+                                    }
+                                }
+
+                                function save() {
+                                    DisplaysState.rename(card.modelData, renameField.text)
+                                    root.renaming = ""
+                                    cardName.forceActiveFocus()
+                                }
+
+                                function cancel() {
+                                    root.renaming = ""
+                                    cardName.forceActiveFocus()
+                                }
+
+                                TextField {
+                                    id: renameField
+
+                                    Layout.fillWidth: true
+                                    font: root.settings.popupFont
+                                    // Empty gives the monitor Windows' name back
+                                    placeholderText: card.monitor.name
+                                    maximumLength: 40
+                                    Accessible.name: qsTr("New name for %1").arg(card.monitor.name)
+                                    onAccepted: renameRow.save()
+                                    // Escape belongs to the field while it has the keyboard, not to the popup's
+                                    // shortcut that closes the popup
+                                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+                                    Keys.onEscapePressed: renameRow.cancel()
+                                }
+
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignRight
+                                    spacing: 8
+
+                                    Button {
+                                        visible: (card.monitor.alias ?? "") !== ""
+                                        text: qsTr("Use Windows' name")
+                                        font: root.settings.popupFont
+                                        onClicked: {
+                                            renameField.text = ""
+                                            renameRow.save()
+                                        }
+                                    }
+
+                                    Button {
+                                        text: qsTr("Cancel")
+                                        font: root.settings.popupFont
+                                        onClicked: renameRow.cancel()
+                                    }
+
+                                    Button {
+                                        text: qsTr("Save")
+                                        highlighted: true
+                                        font: root.settings.popupFont
+                                        onClicked: renameRow.save()
                                     }
                                 }
                             }

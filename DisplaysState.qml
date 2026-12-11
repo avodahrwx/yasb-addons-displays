@@ -57,6 +57,18 @@ QtObject {
     // order holds while only one is on. Kept in the data folder, so it holds after YASB restarts too
     readonly property string orderFile: dataFolder.file("order.json")
     property var order: []
+    // The names you gave your monitors in the popup, { "monitor id": "name" }, kept in the data folder
+    readonly property string aliasesFile: dataFolder.file("aliases.json")
+    property var aliases: ({})
+
+    // Gives a monitor your own name, or Windows' name back when the name is empty
+    function rename(id: string, name: string) {
+        const next = Logic.setAlias(aliases, id, name)
+        if (JSON.stringify(next) === JSON.stringify(aliases))
+            return
+        aliases = next
+        FileStore.write(aliasesFile, JSON.stringify(next, null, 2) + "\n")
+    }
 
     function makeJob(args: var, fail: string): var {
         return { args: args, fail: fail }
@@ -263,6 +275,7 @@ QtObject {
 
     Component.onCompleted: {
         order = Logic.parseOrder(FileStore.exists(orderFile) ? FileStore.read(orderFile) : "")
+        aliases = Logic.parseAliases(FileStore.exists(aliasesFile) ? FileStore.read(aliasesFile) : "")
         refresh()
     }
 }

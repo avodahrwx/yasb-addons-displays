@@ -50,14 +50,10 @@ programs read them. While only one monitor is on, Displays keeps the order it la
 A tile has room only for the number, such as **1 only**; hover over it for the monitor's name. Two monitors of the
 same model show as, say, **DELL S2725QS (1)** and **DELL S2725QS (2)**, left to right.
 
-To use your own names, set `aliases` in `Displays.qml`'s settings, by each monitor's id:
-
-```qml
-property var aliases: ({ "DELA275-H6TNT84": "Desk", "GSM5B7F-209NTCZBE803": "Games" })
-```
-
-Hover over a monitor's name in the popup to see its id. An alias shows in place of the name everywhere, tiles
-included.
+To give a monitor your own name, such as **Desk** or **Games**, right-click its tile or its name in the popup, type
+the name and press Enter. From the keyboard, Tab to the monitor's name and press Enter, or press Shift+F10 on its tile.
+Your name shows in place of Windows' name everywhere, tiles and Prefs included. **Use Windows' name** puts the
+original back.
 
 ## Pick the right click's layouts
 
@@ -99,7 +95,7 @@ In Mirrored, the monitors share one picture, so a resolution or refresh rate cha
 
 `displays.ps1` reads and switches the layout through Windows' display configuration API, the one Win+P and Settings use. It also changes a monitor's resolution, refresh rate and orientation through Windows' display settings call, HDR and the main display through the display configuration API. The main display changes in one step that Windows applies whole. After Make main display, the widget runs `yasbc reload` from YASB's folder. A resolution, refresh rate or orientation change isn't saved until you keep it. It writes a small file, `pending.json` in its data folder, `%LOCALAPPDATA%\YASB\data\avodahrwx.displays`, and starts a hidden `powershell.exe` with `Start-Process`. That process waits up to 15 seconds, longer only if the file is locked, and puts the old settings back unless you keep them. Keep, Revert or the timer deletes the file, and the process ends. If a timer didn't run, for example across a sign-out, the next read of the state puts the change back. The timer and the stale check write what they put back, and any errors, to `displays.log` in the same folder, which keeps its last 50 lines. A damaged pending file is moved aside to `pending.json.bad` after a minute. The widget runs `displays.ps1` with Windows PowerShell, with `-ExecutionPolicy Bypass` for that one run, when YASB starts, when screens change, when the popup opens, when you switch, when you change a setting, and each second while a change waits for Keep. It makes no network calls and needs no admin rights. Brightness and contrast come from YASB itself, and the script reports each monitor's Windows display handle so the popup can put each monitor's sliders on its own card.
 
-The order is kept in `order.json` in the same data folder. Each monitor is known by the maker and model code in its EDID and by its serial number, so a pick in Prefs survives moving the monitor to another port. A monitor that reports no serial number is known by its maker, model code and an id from the port it's connected to.
+The order is kept in `order.json` in the same data folder, and the names you give your monitors in `aliases.json`. Each monitor is known by the maker and model code in its EDID and by its serial number, so a pick in Prefs survives moving the monitor to another port. A monitor that reports no serial number is known by its maker, model code and an id from the port it's connected to.
 
 ## More for YASB
 
