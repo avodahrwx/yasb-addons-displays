@@ -84,9 +84,9 @@ case("two", situation="aliases",
               "equals": "Desk,Games"}])
 case("two", situation="renaming",
      files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
-     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}],
+     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002', false)"}],
      expect=[{"widget": "avodahrwx.displays", "eval": "renaming", "equals": "FAB9C8D-0002"}])
 case("two", theme="purr", scheme="light", situation="renaming",
      files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
-     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}])
+     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002', false)"}])
 print(len(list(CASES.glob("*.json"))), "cases")

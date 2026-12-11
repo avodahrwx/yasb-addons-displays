@@ -135,8 +135,10 @@ Item {
             cardIds = ids
     }
     readonly property int activeCount: Logic.activeMonitors(displayState).length
-    // The id of the monitor whose card shows the rename field, or ""
+    // The id of the monitor whose card shows the rename field, or "", and whether the keyboard opened it, so the
+    // keyboard goes back to the monitor's name afterwards
     property string renaming: ""
+    property bool renamingByKeyboard: false
     readonly property var tiles: Logic.tiles(displayState)
     readonly property string currentLayout: Logic.current(displayState)
     readonly property var swapPair: Logic.swapPair(displayState, prefsValues.swapFirst, prefsValues.swapSecond)
@@ -170,7 +172,8 @@ Item {
     }
 
     // Opens the rename field in the monitor's card, which takes the keyboard
-    function startRename(id: string) {
+    function startRename(id: string, byKeyboard: bool) {
+        renamingByKeyboard = byKeyboard === true
         renaming = id
     }
 
@@ -529,7 +532,7 @@ Item {
                             Keys.onSpacePressed: root.choose(modelData.value)
                             Keys.onPressed: event => {
                                 if (modelData.monitor && root.isMenuKey(event)) {
-                                    root.startRename(modelData.monitor)
+                                    root.startRename(modelData.monitor, true)
                                     event.accepted = true
                                 }
                             }
@@ -599,7 +602,7 @@ Item {
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.RightButton) {
                                         if (tile.modelData.monitor)
-                                            root.startRename(tile.modelData.monitor)
+                                            root.startRename(tile.modelData.monitor, false)
                                     } else {
                                         root.choose(tile.modelData.value)
                                     }
@@ -671,12 +674,12 @@ Item {
                                         activeFocusOnTab: true
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Rename %1").arg(text)
-                                        Accessible.onPressAction: root.startRename(card.modelData)
-                                        Keys.onReturnPressed: root.startRename(card.modelData)
-                                        Keys.onSpacePressed: root.startRename(card.modelData)
+                                        Accessible.onPressAction: root.startRename(card.modelData, true)
+                                        Keys.onReturnPressed: root.startRename(card.modelData, true)
+                                        Keys.onSpacePressed: root.startRename(card.modelData, true)
                                         Keys.onPressed: event => {
                                             if (root.isMenuKey(event)) {
-                                                root.startRename(card.modelData)
+                                                root.startRename(card.modelData, true)
                                                 event.accepted = true
                                             }
                                         }
@@ -685,20 +688,21 @@ Item {
                                             id: nameHover
                                         }
 
-                                        // A line under the name while the keyboard is on it, as the name is a button
-                                        // that renames the monitor
+                                        // A line under the name while Tab has brought the keyboard to it, as the name
+                                        // is a button that renames the monitor; a click leaves no line
                                         Rectangle {
                                             anchors.left: parent.left
                                             anchors.bottom: parent.bottom
                                             width: Math.min(parent.width, parent.contentWidth)
                                             height: 1.5
-                                            visible: parent.activeFocus
+                                            visible: parent.activeFocus && (parent.focusReason === Qt.TabFocusReason
+                                                || parent.focusReason === Qt.BacktabFocusReason)
                                             color: parent.color
                                         }
 
                                         TapHandler {
                                             acceptedButtons: Qt.RightButton
-                                            onTapped: root.startRename(card.modelData)
+                                            onTapped: root.startRename(card.modelData, false)
                                         }
                                     }
 
@@ -750,13 +754,20 @@ Item {
 
                                 function save() {
                                     DisplaysState.rename(card.modelData, renameField.text)
-                                    root.renaming = ""
-                                    cardName.forceActiveFocus()
+                                    close()
                                 }
 
                                 function cancel() {
+                                    close()
+                                }
+
+                                // The keyboard goes back to the monitor's name when it opened the field, with its
+                                // line showing, as a Tab would
+                                function close() {
+                                    const keyboard = root.renamingByKeyboard
                                     root.renaming = ""
-                                    cardName.forceActiveFocus()
+                                    if (keyboard)
+                                        cardName.forceActiveFocus(Qt.TabFocusReason)
                                 }
 
                                 TextField {
@@ -766,7 +777,12 @@ Item {
                                     font: root.settings.popupFont
                                     // Empty gives the monitor Windows' name back
                                     placeholderText: card.monitor.name
-                                    maximumLength: 40
+                                    // Room for the name on a layout tile, as "Desk only"
+                                    maximumLength: 20
+                                    // No cut, copy and paste menu: Windows' message for the right click that opened the
+                                    // field can reach the field once it has the keyboard, and open that menu. The
+                                    // shortcuts still work
+                                    ContextMenu.menu: null
                                     Accessible.name: qsTr("New name for %1").arg(card.monitor.name)
                                     onAccepted: renameRow.save()
                                     // Escape belongs to the field while it has the keyboard, not to the popup's

@@ -50,10 +50,10 @@ programs read them. While only one monitor is on, Displays keeps the order it la
 A tile has room only for the number, such as **1 only**; hover over it for the monitor's name. Two monitors of the
 same model show as, say, **DELL S2725QS (1)** and **DELL S2725QS (2)**, left to right.
 
-To give a monitor your own name, such as **Desk** or **Games**, right-click its tile or its name in the popup, type
-the name and press Enter. From the keyboard, Tab to the monitor's name and press Enter, or press Shift+F10 on its tile.
-Your name shows in place of Windows' name everywhere, tiles and Prefs included. **Use Windows' name** puts the
-original back.
+To give a monitor your own name, such as **Desk** or **Games**, right-click its tile or its name in the popup, type a
+name of up to 20 characters and press Enter. From the keyboard, Tab to the monitor's name and press Enter, or press
+Shift+F10 on its tile. Your name shows in place of Windows' name everywhere, tiles and Prefs included. **Use Windows'
+name** puts the original back.
 
 ## Pick the right click's layouts
 
