@@ -663,9 +663,11 @@ Item {
                                         Text {
                                             id: cardName
 
-                                            // The name takes the room it needs, and the model what's left
-                                            Layout.maximumWidth: implicitWidth
-                                            Layout.fillWidth: true
+                                            // The name takes the room it needs, rounded up, as a width a fraction short
+                                            // of the text, which display scaling gives, cuts it off; the model gets what's
+                                            // left, so it's cut first
+                                            Layout.preferredWidth: Math.ceil(implicitWidth)
+                                            Layout.maximumWidth: Math.ceil(implicitWidth)
                                             text: Logic.displayName(root.displayState, card.monitor)
                                             textFormat: Text.PlainText
                                             elide: Text.ElideRight
@@ -712,6 +714,7 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.preferredWidth: 0
                                             visible: (card.monitor.alias ?? "") !== ""
                                             text: "(" + card.monitor.name + ")"
                                             textFormat: Text.PlainText
