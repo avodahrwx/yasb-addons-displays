@@ -11,6 +11,8 @@
   popup to see the id to use.
 - While a change waits for Keep or Revert, the other layout tiles are disabled, and screen readers say so.
 - A monitor that's off is shown with an outline instead of being faded, so its name stays readable.
+- The layout tiles work from the keyboard: Tab moves between them, with a ring on the one you're on, and Enter or
+  Space chooses it.
 
 ## Version 3, 2026-12-09
 

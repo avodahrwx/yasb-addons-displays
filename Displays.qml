@@ -492,8 +492,12 @@ Item {
                             implicitHeight: 64
                             radius: root.settings.itemRadius
                             color: current ? root.settings.tileCurrentColor
-                                : tileArea.containsMouse ? Qt.tint(root.settings.tileColor, root.settings.popupHoverColor)
+                                : tileArea.containsMouse || activeFocus
+                                    ? Qt.tint(root.settings.tileColor, root.settings.popupHoverColor)
                                 : root.settings.tileColor
+                            // A ring while the keyboard is on it, which shows on the current layout's filled tile too
+                            border.width: activeFocus ? 2 : 0
+                            border.color: root.settings.popupTextColor
                             // While a change waits for Keep, the other layouts can't be chosen: disabled, so screen
                             // readers say so, and faded
                             enabled: DisplaysState.canChange || current
@@ -505,6 +509,9 @@ Item {
                             ToolTip.visible: tileArea.containsMouse
                             ToolTip.delay: 500
                             Accessible.onPressAction: root.choose(modelData.value)
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: root.choose(modelData.value)
+                            Keys.onSpacePressed: root.choose(modelData.value)
 
                             // A small drawing of the monitors, the ones this layout turns on lit
                             Row {
