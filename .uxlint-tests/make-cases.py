@@ -46,6 +46,9 @@ STATES = {
 for name, state in STATES.items():
     state.setdefault("pending", None)
     (FIX / f"{name}.json").write_text(json.dumps(state), encoding="utf-8")
+# The names you give your monitors in the popup, as the widget keeps them in its data folder
+(FIX / "aliases.json").write_text(json.dumps({"CTS1A2B-0001": "Desk", "FAB9C8D-0002": "Games"}, indent=2) + "\n",
+                                  encoding="utf-8")
 
 WORDS = {"two": "Two monitors", "one": "One monitor", "one-off": "Two monitors, one turned off",
          "twins": "Two identical monitors, the right one listed first",

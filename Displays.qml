@@ -654,51 +654,70 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 0
 
-                                    Text {
-                                        id: cardName
-
+                                    // The monitor's name, or the name you gave it with Windows' name after it in
+                                    // brackets, so you can still tell which model it is
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        text: Logic.displayName(root.displayState, card.monitor)
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        color: card.monitor.active ? root.settings.popupTextColor
-                                            : root.settings.popupSecondaryTextColor
-                                        font: root.settings.popupNameFont
-                                        // What the number means, and how to rename the monitor
-                                        ToolTip.text: Logic.cardTip(root.displayState, card.monitor)
-                                        ToolTip.visible: nameHover.hovered
-                                        ToolTip.delay: 800
-                                        activeFocusOnTab: true
-                                        Accessible.role: Accessible.Button
-                                        Accessible.name: qsTr("Rename %1").arg(text)
-                                        Accessible.onPressAction: root.startRename(card.modelData)
-                                        Keys.onReturnPressed: root.startRename(card.modelData)
-                                        Keys.onSpacePressed: root.startRename(card.modelData)
-                                        Keys.onPressed: event => {
-                                            if (root.isMenuKey(event)) {
-                                                root.startRename(card.modelData)
-                                                event.accepted = true
+                                        spacing: 6
+
+                                        Text {
+                                            id: cardName
+
+                                            // The name takes the room it needs, and the model what's left
+                                            Layout.maximumWidth: implicitWidth
+                                            Layout.fillWidth: true
+                                            text: Logic.displayName(root.displayState, card.monitor)
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: card.monitor.active ? root.settings.popupTextColor
+                                                : root.settings.popupSecondaryTextColor
+                                            font: root.settings.popupNameFont
+                                            // What the number means, and how to rename the monitor
+                                            ToolTip.text: Logic.cardTip(root.displayState, card.monitor)
+                                            ToolTip.visible: nameHover.hovered
+                                            ToolTip.delay: 800
+                                            activeFocusOnTab: true
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: qsTr("Rename %1").arg(text)
+                                            Accessible.onPressAction: root.startRename(card.modelData)
+                                            Keys.onReturnPressed: root.startRename(card.modelData)
+                                            Keys.onSpacePressed: root.startRename(card.modelData)
+                                            Keys.onPressed: event => {
+                                                if (root.isMenuKey(event)) {
+                                                    root.startRename(card.modelData)
+                                                    event.accepted = true
+                                                }
+                                            }
+
+                                            HoverHandler {
+                                                id: nameHover
+                                            }
+
+                                            // A line under the name while the keyboard is on it, as the name is a button
+                                            // that renames the monitor
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.bottom: parent.bottom
+                                                width: Math.min(parent.width, parent.contentWidth)
+                                                height: 1.5
+                                                visible: parent.activeFocus
+                                                color: parent.color
+                                            }
+
+                                            TapHandler {
+                                                acceptedButtons: Qt.RightButton
+                                                onTapped: root.startRename(card.modelData)
                                             }
                                         }
 
-                                        HoverHandler {
-                                            id: nameHover
-                                        }
-
-                                        // A line under the name while the keyboard is on it, as the name is a button
-                                        // that renames the monitor
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.bottom: parent.bottom
-                                            width: Math.min(parent.width, parent.contentWidth)
-                                            height: 1.5
-                                            visible: parent.activeFocus
-                                            color: parent.color
-                                        }
-
-                                        TapHandler {
-                                            acceptedButtons: Qt.RightButton
-                                            onTapped: root.startRename(card.modelData)
+                                        Text {
+                                            Layout.fillWidth: true
+                                            visible: (card.monitor.alias ?? "") !== ""
+                                            text: "(" + card.monitor.name + ")"
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: root.settings.popupSecondaryTextColor
+                                            font: root.settings.popupFont
                                         }
                                     }
 
