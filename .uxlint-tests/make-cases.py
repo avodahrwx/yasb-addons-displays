@@ -1,95 +1,194 @@
-"""Writes the fixtures and yasb-uxlint cases for Displays. Run it again before each run: the pending change's
-deadline is relative to now.
+"""Writes the yasb-uxlint cases for Displays: its situations under YASB's default theme and Purrlescence, in dark and
+light mode, on a top bar at 100%; then its first situation on the other edges, at 150% and 200%, on a fresh start, on
+a small screen and on two bars.
 
     python .uxlint-tests/make-cases.py
+
+Run it again before each run, as some fixtures hold times relative to now. Then render the cases on the screen with
+the yasb-uxlint skill's runner, from a clone of yasb-uxlint beside this repository or the installed skill:
+
+    python <yasb-uxlint skill>/scripts/run_cases.py --yasb <YASB> --cases .uxlint-tests/cases \
+        --runs .uxlint-tests/out --full --title "Displays"
+
+Each run goes in .uxlint-tests/out/runs/<date and time>, compared with the newest baseline, and
+.uxlint-tests/out/latest.html opens its report. At a release, add --save-baseline <version>.
+
+The with-prefs situation needs a clone of yasb-addons-prefs beside this repository, and the Purrlescence
+cases one of catelier.
+
+The cases and fixtures are written again on every run, and out/ holds the pictures: none of them are committed.
 """
-import json, shutil, time, zlib
+
+import copy
+import json
+import shutil
+import time
 from pathlib import Path
 
-HERE = Path(__file__).parent
-FIX, CASES = HERE / "fixtures", HERE / "cases"
-# The yasb-uxlint skill's stand-in script, from a clone of yasb-uxlint beside this repository
-PROJECTS = HERE.resolve().parents[1]
-PRINT_JSON = (PROJECTS / "yasb-uxlint/plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1").as_posix()
-THEME = "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
-for folder in (FIX, CASES):
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+PROJECTS = REPO.parent
+CASES = HERE / "cases"
+FIXTURES = HERE / "fixtures"
+ADDON = "avodahrwx.displays"
+# The yasb-uxlint skill's stand-in for an addon's script: prints fake-output.json from its folder
+FAKE_SCRIPT = "../print-json.ps1"
+# The other addons and the theme these cases use, from clones beside this repository
+SIBLINGS = {"avodahrwx.prefs": "yasb-addons-prefs", "avodahrwx.displays": "yasb-addons-displays",
+            "avodahrwx.drives": "yasb-addons-drives", "avodahrwx.tasks": "yasb-addons-tasks",
+            "avodahrwx.purrlescence": "catelier/catelier/themes/avodahrwx.purrlescence"}
+THEMES = ["default", "avodahrwx.purrlescence"]
+SCHEMES = ["dark", "light"]
+EDGES = ["top", "bottom", "left", "right"]
+SCALES = [1.0, 1.5, 2.0]
 
-def monitor(id, name, x, w=2560, h=1440, hz=144, main=False, active=True, hdr=False):
-    m = {"id": id, "name": name, "connection": "DisplayPort", "active": active, "main": main}
+
+def addon_path(addon_id: str) -> str:
+    """An addon's folder as a case gives it, relative to the cases folder."""
+    return "../.." if addon_id == ADDON else "../../../" + SIBLINGS[addon_id]
+
+
+def write(name: str, data: object) -> str:
+    """A fixture, as JSON unless it's text already, with its path as a case gives it."""
+    path = FIXTURES / name
+    path.write_text(data if isinstance(data, str) else json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+    return f"../fixtures/{name}"
+
+
+def fake(addon: str, output: str) -> dict:
+    """Swaps the addon's script, such as drives.ps1, for one that prints output."""
+    script = addon.split(".", 1)[1] + ".ps1"
+    return {f"{addon}/{script}": FAKE_SCRIPT, f"{addon}/fake-output.json": output}
+
+
+
+def monitor(number: int, name: str, active: bool, main: bool, width: int = 2560, height: int = 1440,
+            x: int = 0) -> dict:
+    """A made-up monitor in displays.ps1's list format, its left edge at x on the desktop while it's on."""
+    entry = {
+        "id": f"CTS{number:04d}-FAKE{number:04d}", "name": name, "connection": "DisplayPort", "active": active,
+        "main": main, "hmonitor": 1000 + number if active else 0,
+        "mode": {"width": width, "height": height, "hz": 60, "rate": 60} if active else None,
+        "rotation": 0, "hdr": {"supported": number == 1, "on": False},
+        "modes": [{"width": width, "height": height, "rates": [144, 120, 60]},
+                  {"width": 1920, "height": 1080, "rates": [120, 60]}],
+        "native": {"width": width, "height": height},
+    }
     if active:
-        m |= {"hmonitor": zlib.crc32(id.encode()) % 10**9, "position": {"x": x, "y": 0},
-              "mode": {"width": w, "height": h, "hz": hz, "rate": hz}, "rotation": 0,
-              "hdr": {"supported": hdr, "on": False},
-              "modes": [{"width": w, "height": h, "rates": [hz, 60]}, {"width": 1920, "height": 1080, "rates": [60]}],
-              "native": {"width": w, "height": h}}
-    return m
+        entry["position"] = {"x": x, "y": 0}
+    return entry
 
-desk = monitor("CTS1A2B-0001", "Contoso C27", 0, 3840, 2160, 60, main=True, hdr=True)
-games = monitor("FAB9C8D-0002", "Fabrikam G32", 3840)
-STATES = {
-    "two": {"layout": "extend", "monitors": [desk, games]},
-    "one": {"layout": "single", "monitors": [desk]},
-    "one-off": {"layout": "single", "monitors": [desk, monitor("FAB9C8D-0002", "Fabrikam G32", 0, active=False)]},
-    # Two identical monitors, Windows listing the right-hand one first
-    "twins": {"layout": "extend", "monitors": [monitor("FAB1111-B", "Fabrikam P27", 2560),
-                                               monitor("FAB1111-A", "Fabrikam P27", 0, main=True)]},
-    "three-long-names": {"layout": "extend", "monitors": [
-        monitor("CTS1A2B-0001", "Contoso UltraWide Professional 34 Curved", 0, 3440, 1440, 100, main=True),
-        monitor("FAB9C8D-0002", "Fabrikam Studio Display Reference 27", 3440),
-        monitor("WWI7E6F-0003", "Wide World Importers Portable 15", 6000, 1920, 1080, 60)]},
-    "pending": {"layout": "extend", "monitors": [desk, games],
-                "pending": {"id": "FAB9C8D-0002", "label": "1920 × 1080 at 60 Hz",
-                            "deadline": int(time.time() * 1000) + 600_000}},
-}
-for name, state in STATES.items():
-    state.setdefault("pending", None)
-    (FIX / f"{name}.json").write_text(json.dumps(state), encoding="utf-8")
-# The names you give your monitors in the popup, as the widget keeps them in its data folder
-(FIX / "aliases.json").write_text(json.dumps({"CTS1A2B-0001": "Desk", "FAB9C8D-0002": "Games"}, indent=2) + "\n",
-                                  encoding="utf-8")
 
-WORDS = {"two": "Two monitors", "one": "One monitor", "one-off": "Two monitors, one turned off",
-         "twins": "Two identical monitors, the right one listed first",
-         "three-long-names": "Three monitors with long names", "pending": "A change waiting for Keep or Revert",
-         "aliases": "Two monitors with aliases",
-         "renaming": "Renaming a monitor, its name field open"}
+def displays_state(kind: str) -> dict:
+    a, b, c = "Contoso 27Q", "Fabrikam UltraWide", "Northwind 24"
+    states = {
+        "one": ("single", [monitor(1, a, True, True)]),
+        "two": ("extend", [monitor(1, a, True, True), monitor(2, b, True, False, 3440, 1440, x=2560)]),
+        "two-one-off": ("single", [monitor(1, a, True, True), monitor(2, b, False, False, 3440, 1440)]),
+        "three": ("extend", [monitor(1, a, True, True), monitor(2, b, True, False, 3440, 1440, x=2560),
+                             monitor(3, c, True, False, 1920, 1080, x=6000)]),
+        "three-long-names": ("extend", [
+            monitor(1, "Contoso UltraWide Professional 34 Curved", True, True, 3440, 1440),
+            monitor(2, "Fabrikam Studio Display Reference 27", True, False, x=3440),
+            monitor(3, "Wide World Importers Portable 15", True, False, 1920, 1080, x=6000)]),
+        "twins-reversed": ("extend", [monitor(2, a, True, False, x=2560), monitor(1, a, True, True)]),
+    }
+    layout, monitors = states[kind]
+    return {"layout": layout, "monitors": monitors, "pending": None}
 
-def case(state, theme="default", scheme="dark", edge="top", scale=1, revision=1, situation=None, **extra):
+
+def displays_pending() -> dict:
+    state = displays_state("two")
+    state["pending"] = {"token": "fake", "id": state["monitors"][0]["id"], "label": "1920 × 1080 at 60 Hz",
+                        "deadline": int(time.time() * 1000) + 60000}
+    return state
+
+
+SITUATIONS = {"two": "Two monitors", "one": "One monitor", "two-one-off": "Two monitors, one off",
+              "three": "Three monitors", "three-long-names": "Three monitors with long names",
+              "pending-keep": "A change waiting for Keep",
+              "twins-reversed": "Two identical monitors, listed right one first",
+              "renaming": "Renaming a monitor, one already named",
+              "with-prefs": "Two monitors, with Prefs on the bar"}
+
+
+def matrix() -> dict:
+    two = write("displays-two.json", displays_state("two"))
+
+    def state(kind: str) -> dict:
+        return fake(ADDON, write(f"displays-{kind}.json", displays_state(kind)))
+
+    return {
+        "open": ADDON, "widgets": [ADDON], "wait": 4000,
+        "variants": {
+            "two": {"replace": fake(ADDON, two)},
+            "one": {"replace": state("one")},
+            "two-one-off": {"replace": state("two-one-off")},
+            "three": {"replace": state("three")},
+            "three-long-names": {"replace": state("three-long-names")},
+            "pending-keep": {"replace": fake(ADDON, write("displays-pending.json", displays_pending()))},
+            "renaming": {"replace": fake(ADDON, two),
+                         "files": {"local/YASB/data/avodahrwx.displays/aliases.json": write(
+                             "displays-aliases.json", {"CTS0001-FAKE0001": "Desk"})},
+                         "actions": [{"widget": ADDON, "eval": "startRename('CTS0002-FAKE0002')"}],
+                         "expect": [{"widget": ADDON, "equals": "Desk", "eval": "displayState.monitors[0].alias"}]},
+            "twins-reversed": {"replace": state("twins-reversed"),
+                               "expect": [{"widget": ADDON, "equals": True, "eval": (
+                                   "tiles[2].value === 'only:CTS0001-FAKE0001' && tiles[2].screens[0] === true"
+                                   " && tiles[2].label === '1 only' && tiles[2].title === 'Contoso 27Q (1) only'")}]},
+            "with-prefs": {"replace": fake(ADDON, two), "widgets": [ADDON, "avodahrwx.prefs"]},
+        },
+    }
+
+
+def case_for(matrix: dict, variant: str, theme: str, scheme: str, edge: str, scale: float, revision: int) -> dict:
+    part = copy.deepcopy(matrix["variants"][variant])
+    theme = part.pop("theme", theme)
+    case = {key: copy.deepcopy(value) for key, value in matrix.items() if key != "variants"}
+    for key, value in part.items():
+        case[key] = case.get(key, []) + value if key == "expect" else value
+    case["addons"] = {addon_id: addon_path(addon_id) for addon_id in case["widgets"]}
+    if theme != "default":
+        case["addons"][theme] = addon_path(theme)
     tag = "default" if theme == "default" else "purr"
-    name = f"displays-{situation or state}-{tag}-{scheme}-{edge}-{round(scale * 100)}-r{revision}"
-    c = {"name": name, "situation": WORDS[situation or state],
-         "addons": {"avodahrwx.displays": "../.."} | ({} if theme == "default" else {"avodahrwx.purrlescence": THEME}),
-         "widgets": ["avodahrwx.displays"], "open": "avodahrwx.displays",
-         "theme": "default" if theme == "default" else "avodahrwx.purrlescence",
-         "scheme": scheme, "edge": edge, "scale": scale, "revision": revision,
-         "replace": {"avodahrwx.displays/displays.ps1": PRINT_JSON,
-                     "avodahrwx.displays/fake-output.json": f"../fixtures/{state}.json"},
-         "wait": 3000} | extra
-    (CASES / f"{name}.json").write_text(json.dumps(c, indent=2), encoding="utf-8")
+    short = ADDON.split(".", 1)[1]
+    case["situation"] = SITUATIONS.get(variant, variant.replace("-", " "))
+    case.update(name=f"{short}-{variant}-{tag}-{scheme}-{edge}-{int(scale * 100)}-r{revision}", theme=theme,
+                scheme=scheme, edge=edge, scale=scale, revision=revision)
+    return case
 
-for theme in ("default", "purr"):
-    for scheme in ("dark", "light"):
-        case("two", theme, scheme)
-for edge in ("bottom", "left", "right"):
-    case("two", edge=edge)
-case("two", scheme="light", edge="left", theme="purr")
-for scale in (1.5, 2):
-    case("two", scale=scale)
-case("two", revision=0)
-for state in ("one", "one-off", "twins", "three-long-names", "pending"):
-    case(state)
-    case(state, theme="purr", scheme="light")
-case("two", situation="aliases",
-     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
-     expect=[{"widget": "avodahrwx.displays", "eval": "displayState.monitors.map(m => m.alias).join(',')",
-              "equals": "Desk,Games"}])
-case("two", situation="renaming",
-     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
-     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}],
-     expect=[{"widget": "avodahrwx.displays", "eval": "renaming", "equals": "FAB9C8D-0002"}])
-case("two", theme="purr", scheme="light", situation="renaming",
-     files={"local/YASB/data/avodahrwx.displays/aliases.json": "../fixtures/aliases.json"},
-     actions=[{"widget": "avodahrwx.displays", "eval": "startRename('FAB9C8D-0002')"}])
-print(len(list(CASES.glob("*.json"))), "cases")
+
+def expand(matrix: dict) -> list[dict]:
+    variants = list(matrix["variants"])
+    cases = [case_for(matrix, variant, theme, scheme, "top", 1.0, 1)
+             for variant in variants for theme in THEMES for scheme in SCHEMES]
+    first = variants[0]
+    cases += [case_for(matrix, first, "default", "dark", edge, 1.0, 1) for edge in EDGES[1:]]
+    cases += [case_for(matrix, first, "default", "dark", "top", scale, 1) for scale in SCALES[1:]]
+    cases.append(case_for(matrix, first, "default", "dark", "top", 1.0, 0))
+    # A laptop at 150%, and two bars, each once
+    small = case_for(matrix, first, "default", "dark", "top", 1.5, 1)
+    small.update(name=small["name"].replace(f"-{first}-", f"-{first}-small-screen-", 1),
+                 situation=small["situation"] + ", on a 1366 x 768 screen", screen={"width": 1366, "height": 768})
+    two = case_for(matrix, first, "default", "dark", "top", 1.0, 1)
+    two.update(name=two["name"].replace(f"-{first}-", f"-{first}-two-bars-", 1),
+               situation=two["situation"] + ", on two bars", bars=2)
+    cases += [small, two]
+    unique = {case["name"]: case for case in cases}
+    return list(unique.values())
+
+
+def main() -> None:
+    for folder in (CASES, FIXTURES):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+    cases = expand(matrix())
+    for case in cases:
+        (CASES / f"{case['name']}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n",
+                                                    encoding="utf-8")
+    print(f"{len(cases)} cases in {CASES}")
+
+
+if __name__ == "__main__":
+    main()
