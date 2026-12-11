@@ -1,6 +1,6 @@
 # Changes
 
-## Version 4, 2026-12-10
+## Version 4, 2026-12-11
 
 - Monitors are now in order from left to right, as you've arranged them in Windows' Display settings. With two
   monitors of the same model, "1 only" could light the right-hand screen; now the tiles match your desk. Displays
