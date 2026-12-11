@@ -1,6 +1,6 @@
 {
-  "name": "displays-two-purr-dark-top-100-r1",
-  "situation": "Two monitors",
+  "name": "displays-one-purr-light-top-100-r1",
+  "situation": "One monitor",
   "addons": {
     "avodahrwx.displays": "../..",
     "avodahrwx.purrlescence": "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
@@ -10,13 +10,13 @@
   ],
   "open": "avodahrwx.displays",
   "theme": "avodahrwx.purrlescence",
-  "scheme": "dark",
+  "scheme": "light",
   "edge": "top",
   "scale": 1,
   "revision": 1,
   "replace": {
-    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1",
-    "avodahrwx.displays/fake-output.json": "../fixtures/two.json"
+    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1",
+    "avodahrwx.displays/fake-output.json": "../fixtures/one.json"
   },
   "wait": 3000
 }

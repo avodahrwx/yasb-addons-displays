@@ -1,14 +1,19 @@
-"""Writes the fixtures and yasb-render cases for Displays. Run it again before each run: the pending change's
+"""Writes the fixtures and yasb-uxlint cases for Displays. Run it again before each run: the pending change's
 deadline is relative to now.
 
-    python .render-tests/make-cases.py
+    python .uxlint-tests/make-cases.py
 """
 import json, shutil, time, zlib
 from pathlib import Path
 
 HERE = Path(__file__).parent
 FIX, CASES = HERE / "fixtures", HERE / "cases"
-PRINT_JSON = "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1"
+# The yasb-uxlint skill's stand-in script, from a clone of yasb-uxlint beside this repository (yasb-addons-battery
+# was its folder's old name)
+PROJECTS = HERE.resolve().parents[1]
+PRINT_JSON = next((folder / "plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1").as_posix()
+                  for folder in (PROJECTS / "yasb-uxlint", PROJECTS / "yasb-addons-battery")
+                  if (folder / "plugins/uxlint").is_dir())
 THEME = "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
 for folder in (FIX, CASES):
     shutil.rmtree(folder, ignore_errors=True)

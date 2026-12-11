@@ -1,6 +1,6 @@
 {
-  "name": "displays-two-purr-light-top-100-r1",
-  "situation": "Two monitors",
+  "name": "displays-pending-purr-light-top-100-r1",
+  "situation": "A change waiting for Keep or Revert",
   "addons": {
     "avodahrwx.displays": "../..",
     "avodahrwx.purrlescence": "C:/Users/simsrw73/projects/catelier/catelier/themes/avodahrwx.purrlescence"
@@ -15,8 +15,8 @@
   "scale": 1,
   "revision": 1,
   "replace": {
-    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/render/skills/yasb-render/assets/print-json.ps1",
-    "avodahrwx.displays/fake-output.json": "../fixtures/two.json"
+    "avodahrwx.displays/displays.ps1": "C:/Users/simsrw73/projects/yasb-addons-battery/plugins/uxlint/skills/yasb-uxlint/assets/print-json.ps1",
+    "avodahrwx.displays/fake-output.json": "../fixtures/pending.json"
   },
   "wait": 3000
 }
