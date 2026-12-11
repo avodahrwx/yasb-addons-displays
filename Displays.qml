@@ -135,10 +135,8 @@ Item {
             cardIds = ids
     }
     readonly property int activeCount: Logic.activeMonitors(displayState).length
-    // The id of the monitor whose card shows the rename field, or "", and whether the keyboard opened it, so the
-    // keyboard goes back to the monitor's name afterwards
+    // The id of the monitor whose card shows the rename field, or ""
     property string renaming: ""
-    property bool renamingByKeyboard: false
     readonly property var tiles: Logic.tiles(displayState)
     readonly property string currentLayout: Logic.current(displayState)
     readonly property var swapPair: Logic.swapPair(displayState, prefsValues.swapFirst, prefsValues.swapSecond)
@@ -172,8 +170,7 @@ Item {
     }
 
     // Opens the rename field in the monitor's card, which takes the keyboard
-    function startRename(id: string, byKeyboard: bool) {
-        renamingByKeyboard = byKeyboard === true
+    function startRename(id: string) {
         renaming = id
     }
 
@@ -532,7 +529,7 @@ Item {
                             Keys.onSpacePressed: root.choose(modelData.value)
                             Keys.onPressed: event => {
                                 if (modelData.monitor && root.isMenuKey(event)) {
-                                    root.startRename(modelData.monitor, true)
+                                    root.startRename(modelData.monitor)
                                     event.accepted = true
                                 }
                             }
@@ -602,7 +599,7 @@ Item {
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.RightButton) {
                                         if (tile.modelData.monitor)
-                                            root.startRename(tile.modelData.monitor, false)
+                                            root.startRename(tile.modelData.monitor)
                                     } else {
                                         root.choose(tile.modelData.value)
                                     }
@@ -674,12 +671,12 @@ Item {
                                         activeFocusOnTab: true
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Rename %1").arg(text)
-                                        Accessible.onPressAction: root.startRename(card.modelData, true)
-                                        Keys.onReturnPressed: root.startRename(card.modelData, true)
-                                        Keys.onSpacePressed: root.startRename(card.modelData, true)
+                                        Accessible.onPressAction: root.startRename(card.modelData)
+                                        Keys.onReturnPressed: root.startRename(card.modelData)
+                                        Keys.onSpacePressed: root.startRename(card.modelData)
                                         Keys.onPressed: event => {
                                             if (root.isMenuKey(event)) {
-                                                root.startRename(card.modelData, true)
+                                                root.startRename(card.modelData)
                                                 event.accepted = true
                                             }
                                         }
@@ -688,21 +685,20 @@ Item {
                                             id: nameHover
                                         }
 
-                                        // A line under the name while Tab has brought the keyboard to it, as the name
-                                        // is a button that renames the monitor; a click leaves no line
+                                        // A line under the name while the keyboard is on it, as the name is a button
+                                        // that renames the monitor
                                         Rectangle {
                                             anchors.left: parent.left
                                             anchors.bottom: parent.bottom
                                             width: Math.min(parent.width, parent.contentWidth)
                                             height: 1.5
-                                            visible: parent.activeFocus && (parent.focusReason === Qt.TabFocusReason
-                                                || parent.focusReason === Qt.BacktabFocusReason)
+                                            visible: parent.activeFocus
                                             color: parent.color
                                         }
 
                                         TapHandler {
                                             acceptedButtons: Qt.RightButton
-                                            onTapped: root.startRename(card.modelData, false)
+                                            onTapped: root.startRename(card.modelData)
                                         }
                                     }
 
@@ -754,20 +750,13 @@ Item {
 
                                 function save() {
                                     DisplaysState.rename(card.modelData, renameField.text)
-                                    close()
+                                    root.renaming = ""
+                                    cardName.forceActiveFocus()
                                 }
 
                                 function cancel() {
-                                    close()
-                                }
-
-                                // The keyboard goes back to the monitor's name when it opened the field, with its
-                                // line showing, as a Tab would
-                                function close() {
-                                    const keyboard = root.renamingByKeyboard
                                     root.renaming = ""
-                                    if (keyboard)
-                                        cardName.forceActiveFocus(Qt.TabFocusReason)
+                                    cardName.forceActiveFocus()
                                 }
 
                                 TextField {

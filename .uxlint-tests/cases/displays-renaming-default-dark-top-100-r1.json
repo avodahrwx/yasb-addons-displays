@@ -24,7 +24,7 @@
   "actions": [
     {
       "widget": "avodahrwx.displays",
-      "eval": "startRename('FAB9C8D-0002', false)"
+      "eval": "startRename('FAB9C8D-0002')"
     }
   ],
   "expect": [

@@ -119,19 +119,22 @@ ColumnLayout {
         }
     }
 
-    // Clips the content while it opens and closes; closed, it takes no room and its controls leave the tab order
+    // Clips the content while it opens and closes; closed, it takes no room and its controls leave the tab order.
+    // Open, it doesn't clip, so the focus rings the controls draw just outside their edges show whole
     Item {
         id: holder
 
         Layout.fillWidth: true
         implicitHeight: section.open ? body.implicitHeight + section.contentSpacing : 0
-        clip: true
+        clip: sliding.running || !section.open
         visible: implicitHeight > 0
 
         Behavior on implicitHeight {
             enabled: section.animate
 
             NumberAnimation {
+                id: sliding
+
                 duration: section.duration
                 easing.type: Easing.OutCubic
             }
