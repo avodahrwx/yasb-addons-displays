@@ -3,7 +3,7 @@ deadline is relative to now.
 
     python .render-tests/make-cases.py
 """
-import json, shutil, time
+import json, shutil, time, zlib
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -17,7 +17,7 @@ for folder in (FIX, CASES):
 def monitor(id, name, x, w=2560, h=1440, hz=144, main=False, active=True, hdr=False):
     m = {"id": id, "name": name, "connection": "DisplayPort", "active": active, "main": main}
     if active:
-        m |= {"hmonitor": abs(hash(id)) % 10**9, "position": {"x": x, "y": 0},
+        m |= {"hmonitor": zlib.crc32(id.encode()) % 10**9, "position": {"x": x, "y": 0},
               "mode": {"width": w, "height": h, "hz": hz, "rate": hz}, "rotation": 0,
               "hdr": {"supported": hdr, "on": False},
               "modes": [{"width": w, "height": h, "rates": [hz, 60]}, {"width": 1920, "height": 1080, "rates": [60]}],
